@@ -1,0 +1,1399 @@
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { offlineStore } from '../lib/offlineStore';
+import { 
+  collection, 
+  doc, 
+  getDoc, 
+  getDocs, 
+  query, 
+  where, 
+  setDoc, 
+  addDoc,
+  deleteDoc,
+  updateDoc,
+  writeBatch,
+  onSnapshot,
+  orderBy,
+  getCountFromServer
+} from 'firebase/firestore';
+import { db, storage } from '../lib/firebase';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { useAuth } from '../hooks/useAuth';
+import { 
+  Plus, 
+  Trash2, 
+  Save, 
+  Download, 
+  Upload, 
+  ArrowLeft,
+  Copy,
+  Printer,
+  Paperclip,
+  History,
+  FileText,
+  Check,
+  X,
+  PackageCheck,
+  Package2
+} from 'lucide-react';
+import { 
+  useReactTable, 
+  getCoreRowModel, 
+  flexRender, 
+  createColumnHelper 
+} from '@tanstack/react-table';
+import { cn } from '../lib/utils';
+import { toast } from 'react-hot-toast';
+import * as XLSX from 'xlsx';
+import { createNotification, notifyCompanyRole } from '../lib/notifications';
+import MaterialAutocompleteCell from '../components/MaterialAutocompleteCell';
+import PrintModal from '../components/PrintModal';
+import DeliveryModal from '../components/DeliveryModal';
+import ProcurementModal from '../components/ProcurementModal';
+
+interface TableItem {
+  id: string;
+  index: number;
+  materialName: string;
+  unit: string;
+  quantity: number;
+  supplierName: string;
+  article: string;
+  note: string;
+}
+
+interface Attachment {
+  id: string;
+  name: string;
+  url: string;
+  size: number;
+  createdAt: string;
+  uploadedBy: string;
+}
+
+interface AuditLog {
+  id: string;
+  userName: string;
+  action: string;
+  details: string;
+  createdAt: string;
+}
+
+const columnHelper = createColumnHelper<TableItem>();
+
+export default function RequestForm() {
+  const { id } = useParams();
+  const { profile, user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  
+  // Header State
+  const [requestNumber, setRequestNumber] = useState('');
+  const [projectId, setProjectId] = useState('');
+  const [projectName, setProjectName] = useState('');
+  const [budgetCodeId, setBudgetCodeId] = useState('');
+  const [budgetCode, setBudgetCode] = useState('');
+  const [title, setTitle] = useState('');
+  const [deliveryDate, setDeliveryDate] = useState(new Date().toISOString().split('T')[0]);
+  const [comment, setComment] = useState('');
+  const [status, setStatus] = useState('draft');
+
+  const statusLabels: any = {
+    draft: 'Черновик',
+    pending: 'На согласовании',
+    approved: 'Согласовано',
+    working: 'В работе (Снабжение)',
+    ordered: 'Заказано',
+    delivered: 'Доставлено',
+    rejected: 'Отклонено',
+  };
+
+  const statusColors: any = {
+    draft: 'bg-slate-100 text-slate-600',
+    pending: 'bg-amber-100 text-amber-600',
+    approved: 'bg-emerald-100 text-emerald-600',
+    working: 'bg-blue-100 text-blue-600 border border-blue-200 shadow-sm shadow-blue-50/50',
+    ordered: 'bg-indigo-100 text-indigo-600',
+    delivered: 'bg-blue-100 text-blue-800',
+    rejected: 'bg-red-100 text-red-600',
+  };
+  const [pmApproved, setPmApproved] = useState(false);
+  const [pmApproverName, setPmApproverName] = useState('');
+  const [adminApproved, setAdminApproved] = useState(false);
+  const [adminApproverName, setAdminApproverName] = useState('');
+  const [projectPMId, setProjectPMId] = useState('');
+
+  // Related Data
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+
+  // Options State
+  const [projects, setProjects] = useState<any[]>([]);
+  const [budgetCodes, setBudgetCodes] = useState<any[]>([]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+
+  // Table Data
+  const [data, setData] = useState<TableItem[]>([]);
+
+  // Print-related States
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
+  const [procurementModalOpen, setProcurementModalOpen] = useState(false);
+  const [procurementUserName, setProcurementUserName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [authorName, setAuthorName] = useState('');
+  const [authorId, setAuthorId] = useState('');
+  const [createdAt, setCreatedAt] = useState('');
+
+  // Auto-backup current active draft to localStorage for offline protection
+  useEffect(() => {
+    if (id && id !== 'new') return; // Only backup new requests
+    if (!profile) return;
+    if (!projectId && !budgetCodeId && !title && data.length <= 1 && !data[0]?.materialName) return;
+
+    const draft = {
+      title,
+      projectId,
+      projectName,
+      budgetCodeId,
+      budgetCode,
+      deliveryDate,
+      comment,
+      items: data.map(({ materialName, quantity, unit, supplierName, article, note }) => ({ materialName, quantity, unit, supplierName, article, note }))
+    };
+
+    localStorage.setItem('stroy_current_draft', JSON.stringify(draft));
+  }, [title, projectId, projectName, budgetCodeId, budgetCode, deliveryDate, comment, data, id, profile]);
+
+  // Restore current active draft on mount/load for offline protection
+  useEffect(() => {
+    if (id && id !== 'new') return; // Only check for new requests
+    const cached = localStorage.getItem('stroy_current_draft');
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (!parsed.title && !parsed.projectId && (!parsed.items || parsed.items.length === 0)) return;
+        
+        setTitle(parsed.title || '');
+        setProjectId(parsed.projectId || '');
+        setProjectName(parsed.projectName || '');
+        setBudgetCodeId(parsed.budgetCodeId || '');
+        setBudgetCode(parsed.budgetCode || '');
+        setDeliveryDate(parsed.deliveryDate || new Date().toISOString().split('T')[0]);
+        setComment(parsed.comment || '');
+        if (parsed.items && parsed.items.length > 0) {
+          setData(parsed.items.map((it: any, index: number) => ({
+            id: crypto.randomUUID(),
+            index: index + 1,
+            materialName: it.materialName || '',
+            unit: it.unit || 'шт',
+            quantity: Number(it.quantity) || 0,
+            supplierName: it.supplierName || '',
+            article: it.article || '',
+            note: it.note || ''
+          })));
+        }
+        toast('Восстановлен несохраненный черновик заявки с устройства (Local-first Автосохранение)', { icon: '📝' });
+      } catch (e) {
+        console.error("Failed to restore storage backup:", e);
+      }
+    }
+  }, [id]);
+
+  useEffect(() => {
+    // Wait for auth to finish loading
+    if (authLoading) return;
+    
+    // If auth finished and no profile, that's an error state
+    if (!profile) {
+      setLoading(false);
+      return;
+    }
+
+    // Fetch dropdown options once
+    const fetchOptions = async () => {
+      try {
+        const projectsSnap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', profile.companyId)));
+        let allProjects = projectsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        if (profile.role === 'employee') {
+          const allowedIds = profile.assignedProjectIds || [];
+          allProjects = allProjects.filter(p => allowedIds.includes(p.id));
+        }
+        setProjects(allProjects);
+        
+        const suppliersSnap = await getDocs(query(collection(db, 'suppliers'), where('companyId', '==', profile.companyId)));
+        setSuppliers(suppSnap => suppliersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        
+        // Fetch company name
+        const compSnap = await getDoc(doc(db, 'companies', profile.companyId));
+        if (compSnap.exists()) {
+          setCompanyName(compSnap.data().name || '');
+        }
+      } catch (e) {
+        console.error("Error fetching options:", e);
+      }
+    };
+    fetchOptions();
+
+    if (!id || id === 'new') {
+      setData([{
+        id: crypto.randomUUID(),
+        index: 1,
+        materialName: '',
+        unit: 'шт',
+        quantity: 0,
+        supplierName: '',
+        article: '',
+        note: ''
+      }]);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    
+    // Real-time listener for current request
+    const unsubscribeRequest = onSnapshot(doc(db, 'requests', id), (reqSnap) => {
+      if (reqSnap.exists()) {
+        const reqData = reqSnap.data();
+        
+        // Security check
+        if (reqData.companyId !== profile.companyId && profile.role !== 'admin' && profile.role !== 'super_admin') {
+          setError('Доступ запрещен');
+          return;
+        }
+
+        setRequestNumber(reqData.number);
+        setTitle(reqData.title || '');
+        setProjectId(reqData.projectId);
+        setProjectName(reqData.projectName);
+        setBudgetCodeId(reqData.budgetCodeId);
+        setBudgetCode(reqData.budgetCode);
+        setDeliveryDate(reqData.deliveryDate);
+        setComment(reqData.comment || '');
+        setStatus(reqData.status);
+        setPmApproved(reqData.pmApproved || false);
+        setPmApproverName(reqData.pmApproverName || '');
+        setAdminApproved(reqData.adminApproved || reqData.finalApproved || false);
+        setAdminApproverName(reqData.adminApproverName || reqData.finalApproverName || '');
+        setAuthorName(reqData.authorName || '');
+        setAuthorId(reqData.authorId || '');
+        setCreatedAt(reqData.createdAt || '');
+        setProcurementUserName(reqData.procurementUserName || reqData.workingByName || '');
+        
+        if (reqData.projectId) {
+          getDoc(doc(db, 'projects', reqData.projectId)).then(pSnap => {
+            if (pSnap.exists()) setProjectPMId(pSnap.data().projectManagerId || '');
+          });
+        }
+      } else {
+        setError('Заявка не найдена');
+      }
+      setLoading(false);
+    }, (err) => {
+      console.error("Request listener error:", err);
+      setError('Ошибка загрузки данных');
+      setLoading(false);
+    });
+
+    // Real-time listener for items
+    const unsubscribeItems = onSnapshot(query(collection(db, `requests/${id}/items`), orderBy('index')), (itemsSnap) => {
+      const items = itemsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as TableItem));
+      // Only update local data if it's currently empty or if it's a remote change
+      // Actually, for "real-time" to work when another person saves, we should update local data
+      // BUT we must be careful not to overwrite the user's current edits.
+      // A common pattern is to only update if not dirty, but we don't have a reliable dirty check easily.
+      // For now, we update it and user loses unsaved changes if someone else saves.
+      setData(items);
+    });
+
+    // Real-time listener for logs
+    const unsubscribeLogs = onSnapshot(query(collection(db, `requests/${id}/logs`), orderBy('createdAt', 'desc')), (logsSnap) => {
+      setLogs(logsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditLog)));
+    });
+
+    // Real-time listener for attachments
+    const unsubscribeAttachments = onSnapshot(query(collection(db, `requests/${id}/attachments`), orderBy('createdAt', 'desc')), (attSnap) => {
+      setAttachments(attSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Attachment)));
+    });
+
+    return () => {
+      unsubscribeRequest();
+      unsubscribeItems();
+      unsubscribeLogs();
+      unsubscribeAttachments();
+    };
+  }, [id, profile, authLoading]);
+
+  // Update budget codes when project changes
+  useEffect(() => {
+    if (projectId && profile) {
+      getDocs(query(
+        collection(db, 'budget_codes'), 
+        where('projectId', '==', projectId),
+        where('companyId', '==', profile.companyId)
+      )).then(snap => setBudgetCodes(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))));
+      
+      const p = projects.find(pr => pr.id === projectId);
+      if (p) {
+        setProjectName(p.name);
+        setProjectPMId(p.projectManagerId || '');
+        
+        // Generate request number for NEW requests
+        if (!id || id === 'new') {
+          const fetchNextNumber = async () => {
+             const q = query(collection(db, 'requests'), where('companyId', '==', profile.companyId));
+             const snap = await getCountFromServer(q);
+             const count = snap.data().count + 1;
+             const prefix = p.name.charAt(0).toUpperCase();
+             const paddedNumber = count.toString().padStart(4, '0');
+             setRequestNumber(`${prefix}-${paddedNumber}`);
+          };
+          fetchNextNumber();
+        }
+      }
+    }
+  }, [projectId, projects, profile, id]);
+
+  const updateCellValue = useCallback((rowIndex: number, columnId: string, value: any) => {
+    setData(old => old.map((row, index) => {
+      if (index === rowIndex) {
+        return { ...old[rowIndex], [columnId]: value };
+      }
+      return row;
+    }));
+  }, []);
+
+  const addNewRow = useCallback(() => {
+    setData(prev => [
+      ...prev,
+      {
+        id: crypto.randomUUID(),
+        index: prev.length + 1,
+        materialName: '',
+        unit: 'шт',
+        quantity: 0,
+        supplierName: '',
+        article: '',
+        note: ''
+      }
+    ]);
+  }, []);
+
+  const removeRow = useCallback((rowIndex: number) => {
+    setData(prev => {
+      if (prev.length <= 1) return prev;
+      return prev.filter((_, i) => i !== rowIndex).map((row, i) => ({ ...row, index: i + 1 }));
+    });
+  }, []);
+
+  const copyRow = useCallback((rowIndex: number) => {
+    setData(prev => {
+      const rowToCopy = prev[rowIndex];
+      const newRow = { ...rowToCopy, id: crypto.randomUUID(), index: prev.length + 1 };
+      return [...prev, newRow];
+    });
+  }, []);
+
+  const canEdit = useMemo(() => {
+    if (!profile) return false;
+    if (status === 'approved') return false; // Approved requests cannot be edited
+    if (profile.role === 'admin' || profile.role === 'super_admin') return true;
+    if (status === 'draft') return true; 
+    return false;
+  }, [profile, status]);
+
+  const canChangeStatus = useMemo(() => {
+    if (!profile) return false;
+    return ['admin', 'super_admin'].includes(profile.role);
+  }, [profile]);
+
+  const handleSave = async (isNewStatus?: string) => {
+    if (!profile) return;
+    if (!projectId || !budgetCodeId) {
+      toast.error('Выберите проект и шифр бюджета');
+      return;
+    }
+
+    if (!title.trim()) {
+      toast.error('Введите краткое название заявку (поле "Название")');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    
+    // Validation
+    const errors: string[] = [];
+    data.forEach((row, idx) => {
+      if (!row.materialName || !row.materialName.trim()) {
+        errors.push(`Строка ${idx + 1}: Наименование материала обязательно`);
+      }
+      if (!row.unit || !row.unit.trim()) {
+        errors.push(`Строка ${idx + 1}: Единица измерения обязательна`);
+      }
+      if (row.quantity <= 0) {
+        errors.push(`Строка ${idx + 1}: Количество должно быть положительным числом`);
+      }
+    });
+
+    if (errors.length > 0) {
+      toast.error(
+        <div className="max-h-60 overflow-auto">
+          <p className="font-bold mb-1">Ошибки в позициях:</p>
+          <ul className="text-xs list-disc list-inside">
+            {errors.slice(0, 5).map((err, i) => <li key={i}>{err}</li>)}
+            {errors.length > 5 && <li>... и еще {errors.length - 5}</li>}
+          </ul>
+        </div>
+      );
+      setLoading(false);
+      return;
+    }
+
+    let finalStatus = status;
+    let finalPmApproved = pmApproved;
+    let finalPmApproverName = pmApproverName;
+    let finalAdminApproved = adminApproved;
+    let finalAdminApproverName = adminApproverName;
+
+    const isEligibleApprover = profile.isApprover || profile.role === 'admin' || profile.role === 'super_admin';
+
+    if (isNewStatus === 'approve_pm') {
+      if (!isEligibleApprover) {
+        toast.error('Недостаточно прав для согласования');
+        setLoading(false);
+        return;
+      }
+      if (profile.role === 'super_admin') {
+        finalPmApproved = true;
+        finalAdminApproved = true;
+        finalPmApproverName = profile.fullName + ' (Super Admin)';
+        finalAdminApproverName = profile.fullName + ' (Super Admin)';
+        finalStatus = 'approved';
+        toast.success('Заявка полностью согласована Супер-администратором');
+      } else {
+        finalPmApproved = true;
+        finalPmApproverName = profile.fullName;
+        finalStatus = finalAdminApproved ? 'approved' : 'pending';
+        toast.success('Заявка согласована (Согласователь 1)');
+      }
+    } else if (isNewStatus === 'approve_admin') {
+      if (!isEligibleApprover) {
+        toast.error('Недостаточно прав для согласования');
+        setLoading(false);
+        return;
+      }
+      if (profile.role === 'super_admin') {
+        finalPmApproved = true;
+        finalAdminApproved = true;
+        finalPmApproverName = profile.fullName + ' (Super Admin)';
+        finalAdminApproverName = profile.fullName + ' (Super Admin)';
+        finalStatus = 'approved';
+        toast.success('Заявка полностью согласована Супер-администратором');
+      } else {
+        if (pmApproved && pmApproverName === profile.fullName) {
+           toast.error('Один человек не может согласовать заявку дважды');
+           setLoading(false);
+           return;
+        }
+        finalAdminApproved = true;
+        finalAdminApproverName = profile.fullName;
+        finalStatus = finalPmApproved ? 'approved' : 'pending';
+        toast.success('Заявка согласована (Согласователь 2)');
+      }
+    } else if (isNewStatus === 'approved') {
+      if (!isEligibleApprover) {
+        toast.error('Недостаточно прав для согласования');
+        setLoading(false);
+        return;
+      }
+      if (profile.role === 'super_admin') {
+        finalPmApproved = true;
+        finalPmApproverName = profile.fullName + ' (Super Admin)';
+        finalAdminApproved = true;
+        finalAdminApproverName = profile.fullName + ' (Super Admin)';
+        finalStatus = 'approved';
+        toast.success('Заявка согласована Супер-администратором');
+      } else if (!pmApproved) {
+        finalPmApproved = true;
+        finalPmApproverName = profile.fullName;
+        finalStatus = finalAdminApproved ? 'approved' : 'pending';
+        toast.success('Заявка согласована (Согласователь 1)');
+      } else if (!adminApproved) {
+        if (pmApproverName === profile.fullName) {
+          toast.error('Один человек не может согласовать заявку дважды');
+          setLoading(false);
+          return;
+        }
+        finalAdminApproved = true;
+        finalAdminApproverName = profile.fullName;
+        finalStatus = finalPmApproved ? 'approved' : 'pending';
+        toast.success('Заявка согласована (Согласователь 2)');
+      }
+    } else if (isNewStatus === 'pending') {
+      finalStatus = 'pending';
+    } else if (isNewStatus) {
+      finalStatus = isNewStatus;
+    }
+
+    const requestData = {
+      number: requestNumber,
+      date: new Date().toISOString(),
+      authorId: id && id !== 'new' && authorId ? authorId : profile.uid,
+      authorName: id && id !== 'new' && authorName ? authorName : profile.fullName,
+      title: title.trim(),
+      projectId,
+      projectName,
+      budgetCodeId,
+      budgetCode,
+      status: finalStatus,
+      pmApproved: finalPmApproved,
+      pmApproverName: finalPmApproverName,
+      adminApproved: finalAdminApproved,
+      adminApproverName: finalAdminApproverName,
+      deliveryDate,
+      comment,
+      companyId: profile.companyId,
+      updatedAt: new Date().toISOString()
+    };
+
+    if (!navigator.onLine) {
+      try {
+        const localRequest = {
+          title: title.trim(),
+          projectId,
+          projectName,
+          budgetCodeId,
+          budgetCode,
+          deliveryDate,
+          comment,
+          items: data.map(({ materialName, quantity, unit }) => ({ materialName, quantity: Number(quantity), unit })),
+          createdAt: new Date().toISOString(),
+          companyId: profile.companyId,
+          authorName: profile.fullName,
+          authorId: profile.uid,
+          status: 'pending' as const
+        };
+
+        const localId = await offlineStore.saveRequest(localRequest);
+        toast.success(`Заявка сохранена офлайн в IndexedDB (буфер №ОФ-${localId})! Она автоматически загрузится в облако при обнаружении сети на стройке.`, {
+          duration: 8000,
+          icon: '📦'
+        });
+        
+        localStorage.removeItem('stroy_current_draft');
+        navigate('/requests');
+        return;
+      } catch (err: any) {
+        console.error("Local-first IndexedDB save failed:", err);
+        toast.error('Не удалось сохранить локально: ' + err.message);
+        setLoading(false);
+        return;
+      }
+    }
+
+    try {
+      let requestId = id;
+      if (!requestId) {
+        const docRef = await addDoc(collection(db, 'requests'), { ...requestData, createdAt: new Date().toISOString() });
+        requestId = docRef.id;
+      } else {
+        await updateDoc(doc(db, 'requests', requestId), requestData);
+      }
+
+      // Sync Items
+      const batch = writeBatch(db);
+      // Delete old items then add new ones (simplified for applet logic)
+      const existingItems = await getDocs(collection(db, `requests/${requestId}/items`));
+      existingItems.forEach(d => batch.delete(d.ref));
+      
+      data.forEach(item => {
+        const itemRef = doc(collection(db, `requests/${requestId}/items`), item.id);
+        const { id: _, ...itemPayload } = item;
+        batch.set(itemRef, { ...itemPayload, companyId: profile.companyId });
+      });
+
+      await batch.commit();
+      
+      // Save Audit Log
+      await addDoc(collection(db, `requests/${requestId}/logs`), {
+        userId: profile.uid,
+        userName: profile.fullName,
+        action: id ? 'редактирование' : 'создание',
+        details: isNewStatus ? `смена статуса на ${statusLabels[finalStatus] || finalStatus}` : 'сохранение изменений',
+        createdAt: new Date().toISOString()
+      });
+
+      toast.success('Сохранено успешно!');
+
+      // Notification Logic
+      if (finalStatus !== status) {
+        // Notify Author if status changed and current user is not author
+        if (profile.uid !== requestData.authorId) {
+          await createNotification({
+            userId: requestData.authorId,
+            title: `Статус заявки №${requestNumber} изменен`,
+            message: `Новый статус: ${statusLabels[finalStatus] || finalStatus}. Изменил: ${profile.fullName}`,
+            type: 'status_change',
+            link: `/requests/${requestId}`,
+            companyId: profile.companyId
+          });
+        }
+
+        // Notify Admins if status is pending
+        if (finalStatus === 'pending') {
+          await notifyCompanyRole(profile.companyId, 'admin', {
+            title: 'Новая заявка на согласование',
+            message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
+            type: 'approval_required',
+            link: `/requests/${requestId}`
+          });
+          await notifyCompanyRole(profile.companyId, 'super_admin', {
+            title: 'Новая заявка на согласование',
+            message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
+            type: 'approval_required',
+            link: `/requests/${requestId}`
+          });
+        }
+      }
+
+      localStorage.removeItem('stroy_current_draft');
+      navigate('/requests');
+    } catch (error: any) {
+      console.error(error);
+      toast.error('Ошибка сохранения: ' + error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleExcelImport = (e: any) => {
+    const file = e.target.files[0];
+    const reader = new FileReader();
+    reader.onload = (event: any) => {
+      const bstr = event.target.result;
+      const wb = XLSX.read(bstr, { type: 'binary' });
+      const wsname = wb.SheetNames[0];
+      const ws = wb.Sheets[wsname];
+      const items = XLSX.utils.sheet_to_json(ws);
+      
+      const newItems: TableItem[] = items.map((item: any, i) => {
+        const qty = parseFloat(item['Кол-во']) || 0;
+        return {
+          id: crypto.randomUUID(),
+          index: i + 1,
+          materialName: item['Наименование материала'] || '',
+          unit: item['Ед. изм.'] || 'шт',
+          quantity: qty,
+          supplierName: item['Поставщик'] || '',
+          article: item['Артикул'] || '',
+          note: item['Примечание'] || ''
+        };
+      });
+      
+      if (newItems.length > 0) {
+        setData(newItems);
+        toast.success('Загружено строк: ' + newItems.length);
+      }
+    };
+    reader.readAsBinaryString(file);
+  };
+
+  const handleExcelExport = () => {
+    const exportData = data.map(item => ({
+      '№': item.index,
+      'Наименование материала': item.materialName,
+      'Ед. изм.': item.unit,
+      'Кол-во': item.quantity,
+      'Поставщик': item.supplierName,
+      'Артикул': item.article,
+      'Примечание': item.note
+    }));
+    const ws = XLSX.utils.json_to_sheet(exportData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Позиции");
+    XLSX.writeFile(wb, `Заявка_${requestNumber}.xlsx`);
+  };
+
+  const handlePaste = (e: React.ClipboardEvent) => {
+    if (!canEdit) return;
+    const clipboardData = e.clipboardData.getData('Text');
+    if (!clipboardData) return;
+
+    // Excel and Google Sheets copy data as Tab-Separated Values (TSV)
+    const rows = clipboardData.split(/\r?\n/).filter(line => line.trim().length > 0);
+    if (rows.length === 0) return;
+
+    const newItems: TableItem[] = rows.map((row, i) => {
+      const cells = row.split('\t');
+      const qty = parseFloat(cells[2]?.replace(',', '.')) || 0;
+      return {
+        id: crypto.randomUUID(),
+        index: data.length + i + 1,
+        materialName: cells[0] || '',
+        unit: cells[1] || 'шт',
+        quantity: qty,
+        supplierName: cells[5] || '',
+        article: cells[6] || '',
+        note: cells[7] || ''
+      };
+    });
+
+    if (newItems.length > 0) {
+      // If we only have one semi-empty row, replace it
+      if (data.length === 1 && !data[0].materialName) {
+        setData(newItems.map((item, i) => ({ ...item, index: i + 1 })));
+      } else {
+        setData([...data, ...newItems].map((item, i) => ({ ...item, index: i + 1 })));
+      }
+      toast.success('Вставлено строк: ' + newItems.length);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!id || !profile) {
+      toast.error('Сначала сохраните заявку');
+      return;
+    }
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    // Upload file to Firebase Storage
+    try {
+      const fileRef = ref(storage, `requests/${id}/${Date.now()}_${file.name}`);
+      let downloadUrl = '';
+      try {
+        const uploadResult = await Promise.race([
+          uploadBytes(fileRef, file),
+          new Promise<any>((_, reject) => 
+            setTimeout(() => reject(new Error('Время ожидания загрузки истекло')), 3000)
+          )
+        ]);
+        downloadUrl = await Promise.race([
+          getDownloadURL(uploadResult.ref),
+          new Promise<string>((_, reject) => 
+            setTimeout(() => reject(new Error('Время ожидания получения ссылки истекло')), 1500)
+          )
+        ]);
+      } catch (uploadError) {
+        console.warn('Error uploading inside RequestForm, using Base64 fallback if small:', uploadError);
+        if (file.size < 800 * 1024) {
+          downloadUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+        } else {
+          throw uploadError;
+        }
+      }
+
+      const attachment: Omit<Attachment, 'id'> = {
+        name: file.name,
+        url: downloadUrl,
+        size: file.size,
+        createdAt: new Date().toISOString(),
+        uploadedBy: profile.fullName
+      };
+      await addDoc(collection(db, `requests/${id}/attachments`), attachment);
+      setAttachments(prev => [{ id: 'temp-' + Date.now(), ...attachment }, ...prev]);
+      toast.success('Файл успешно загружен и прикреплен');
+    } catch (error) {
+      console.error('Upload error in RequestForm:', error);
+      toast.error('Ошибка загрузки файла');
+    }
+  };
+
+  const columns = useMemo(() => [
+    columnHelper.accessor('index', {
+      header: '№',
+      cell: info => <span className="text-slate-400 text-xs font-mono">{info.getValue()}</span>,
+      size: 50,
+    }),
+    columnHelper.accessor('materialName', {
+      header: 'Наименование материала',
+      cell: ({ row, getValue }) => (
+        <MaterialAutocompleteCell
+          value={getValue()}
+          rowIndex={row.index}
+          canEdit={canEdit}
+          budgetCodes={budgetCodes}
+          projectId={projectId}
+          projects={projects}
+          onValueChange={updateCellValue}
+          setBudgetCodeId={setBudgetCodeId}
+          setBudgetCode={setBudgetCode}
+        />
+      ),
+      size: 400,
+    }),
+    columnHelper.accessor('unit', {
+      header: 'Ед. изм.',
+      cell: ({ row, getValue }) => (
+        <select 
+          value={getValue()} 
+          onChange={e => updateCellValue(row.index, 'unit', e.target.value)}
+          disabled={!canEdit}
+          className={cn(
+            "w-full bg-transparent text-slate-900 dark:text-slate-100 outline-none focus:bg-slate-100 dark:focus:bg-slate-800 focus:text-slate-900 dark:focus:text-white px-2 py-1 rounded text-center disabled:cursor-not-allowed border-b-2 appearance-none cursor-pointer",
+            !getValue() ? "border-red-200 focus:border-red-500" : "border-transparent focus:border-slate-400 dark:focus:border-slate-500"
+          )}
+        >
+          <option value="шт" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">шт</option>
+          <option value="поддон" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">поддон</option>
+          <option value="м" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">м</option>
+          <option value="м2" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">м2</option>
+          <option value="м3" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">м3</option>
+          <option value="кг" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">кг</option>
+          <option value="т" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">т</option>
+          <option value="л" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">л</option>
+          <option value="пог.м" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">пог.м</option>
+          <option value="упак" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">упак</option>
+          <option value="рул" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">рул</option>
+          <option value="компл" className="bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100">компл</option>
+        </select>
+      ),
+      size: 90,
+    }),
+    columnHelper.accessor('quantity', {
+      header: 'Кол-во',
+      cell: ({ row, getValue }) => (
+        <input 
+          type="number"
+          min="0.001"
+          step="any"
+          value={getValue()} 
+          onChange={e => updateCellValue(row.index, 'quantity', parseFloat(e.target.value))}
+          disabled={!canEdit}
+          className={cn(
+            "w-full bg-transparent text-slate-900 dark:text-slate-100 outline-none focus:bg-slate-100 dark:focus:bg-slate-800 focus:text-slate-900 dark:focus:text-white px-2 py-1 rounded text-right disabled:cursor-not-allowed border-b-2",
+            getValue() <= 0 ? "border-red-200 focus:border-red-500" : "border-transparent focus:border-slate-400 dark:focus:border-slate-500"
+          )}
+        />
+      ),
+      size: 100,
+    }),
+    columnHelper.accessor('supplierName', {
+      header: 'Поставщик',
+      cell: ({ row, getValue }) => (
+        <input 
+          value={getValue()} 
+          onChange={e => updateCellValue(row.index, 'supplierName', e.target.value)}
+          disabled={!canEdit}
+          className="w-full bg-transparent text-slate-900 dark:text-slate-100 outline-none focus:bg-slate-100 dark:focus:bg-slate-800 focus:text-slate-900 dark:focus:text-white px-2 py-1 rounded disabled:cursor-not-allowed"
+          list="suppliers-list"
+        />
+      ),
+      size: 150,
+    }),
+    columnHelper.accessor('article', {
+      header: 'Артикул',
+      cell: ({ row, getValue }) => (
+        <input 
+          value={getValue()} 
+          onChange={e => updateCellValue(row.index, 'article', e.target.value)}
+          disabled={!canEdit}
+          className="w-full bg-transparent text-slate-900 dark:text-slate-100 outline-none focus:bg-slate-100 dark:focus:bg-slate-800 focus:text-slate-900 dark:focus:text-white px-2 py-1 rounded text-xs disabled:cursor-not-allowed"
+        />
+      ),
+      size: 120,
+    }),
+    columnHelper.accessor('note', {
+      header: 'Примечание',
+      cell: ({ row, getValue }) => (
+        <input 
+          value={getValue()} 
+          onChange={e => updateCellValue(row.index, 'note', e.target.value)}
+          disabled={!canEdit}
+          className="w-full bg-transparent text-slate-900 dark:text-slate-100 outline-none focus:bg-slate-100 dark:focus:bg-slate-800 focus:text-slate-900 dark:focus:text-white px-2 py-1 rounded italic text-slate-500 dark:text-slate-400 disabled:cursor-not-allowed"
+        />
+      ),
+      size: 200,
+    }),
+    columnHelper.display({
+      id: 'actions',
+      cell: ({ row }) => (
+        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          {canEdit && (
+            <>
+              <button onClick={() => copyRow(row.index)} className="p-1 text-slate-400 hover:text-slate-900"><Copy className="w-4 h-4" /></button>
+              <button onClick={() => removeRow(row.index)} className="p-1 text-slate-400 hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
+            </>
+          )}
+        </div>
+      ),
+      size: 80,
+    }),
+  ], [canEdit, updateCellValue, copyRow, removeRow]);
+
+  const table = useReactTable({
+    data,
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+  });
+
+  if (loading && !id) return (
+    <div className="p-10 text-center">
+      <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-slate-900 mx-auto mb-4"></div>
+      <div>Загрузка...</div>
+    </div>
+  );
+
+  if (error) return (
+    <div className="p-10 text-center space-y-4">
+      <div className="text-red-500 font-bold">Ошибка: {error}</div>
+      <button 
+        onClick={() => navigate('/requests')}
+        className="px-4 py-2 bg-slate-900 text-white rounded-lg"
+      >
+        Вернуться к списку
+      </button>
+    </div>
+  );
+
+  if (!profile && !authLoading) return (
+    <div className="p-10 text-center space-y-4">
+      <div className="text-xl font-bold text-slate-900">Профиль не найден</div>
+      <p className="text-slate-500 max-w-md mx-auto">
+        Мы нашли вашу учетную запись ({user?.email}), но данные вашего профиля в базе отсутствуют. 
+        Пожалуйста, обратитесь к администратору.
+      </p>
+      <div className="text-xs text-slate-400 p-2 bg-slate-50 rounded inline-block font-mono">
+        UID: {user?.uid || 'неизвестен'}
+      </div>
+      <div className="flex flex-col items-center gap-3 mt-6">
+        <div className="flex justify-center gap-3">
+          <button 
+            onClick={() => navigate('/login')}
+            className="px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg shadow-sm hover:bg-slate-50"
+          >
+            К логину
+          </button>
+          <button 
+            onClick={() => window.location.reload()}
+            className="px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50"
+          >
+            Обновить
+          </button>
+        </div>
+        
+        {user && (
+          <button 
+            onClick={async () => {
+              try {
+                const companyId = crypto.randomUUID();
+                await setDoc(doc(db, 'companies', companyId), {
+                  name: 'Моя компания',
+                  createdAt: new Date().toISOString()
+                });
+                await setDoc(doc(db, 'users', user.uid), {
+                  email: user.email,
+                  fullName: user.displayName || user.email?.split('@')[0] || 'Пользователь',
+                  role: user.email === 'leglaspb@gmail.com' ? 'super_admin' : 'admin',
+                  companyId,
+                  createdAt: new Date().toISOString()
+                });
+                toast.success('Профиль администратора создан!');
+                window.location.reload();
+              } catch (e: any) {
+                toast.error('Ошибка создания: ' + e.message);
+              }
+            }}
+            className="px-6 py-3 bg-slate-900 text-white rounded-xl shadow-lg hover:bg-slate-800 transition-all font-bold animate-pulse"
+          >
+            Создать мой профиль (Админ)
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-6 pb-20 transition-colors">
+      {/* Header Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <button onClick={() => navigate('/requests')} className="p-2 text-slate-500 hover:bg-white dark:hover:bg-slate-800 rounded-full transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-700">
+            <ArrowLeft className="w-6 h-6" />
+          </button>
+          <div className="min-w-0">
+            <h2 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight truncate">
+              {id && id !== 'new' ? `№ ${requestNumber}` : (requestNumber ? `№ ${requestNumber}` : 'Новая заявка')}
+            </h2>
+            <div className="flex items-center gap-2 mt-1">
+              {canChangeStatus ? (
+                <select 
+                  value={status} 
+                  onChange={e => {
+                    if (e.target.value === 'working') {
+                      setProcurementModalOpen(true);
+                    } else {
+                      handleSave(e.target.value);
+                    }
+                  }}
+                  className="bg-amber-50 dark:bg-amber-900/10 text-amber-700 dark:text-amber-400 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border-none outline-none focus:ring-1 focus:ring-amber-500 cursor-pointer transition-all"
+                >
+                  {Object.keys(statusLabels).map(k => (
+                    <option key={k} value={k} className="bg-white dark:bg-slate-800 text-slate-900 dark:text-white">{statusLabels[k]}</option>
+                  ))}
+                </select>
+              ) : (
+                <span className={cn(
+                  "px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest leading-none border",
+                  statusColors[status] || 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                )}>
+                  {statusLabels[status] || status}
+                </span>
+              )}
+
+              {procurementUserName && (
+                <Link
+                  to={`/users?search=${encodeURIComponent(procurementUserName)}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-sky-50 dark:bg-sky-950/20 text-sky-700 dark:text-sky-450 border border-sky-100 dark:border-sky-900 text-[10px] font-black uppercase tracking-widest leading-none rounded-full hover:underline hover:bg-sky-100 dark:hover:bg-sky-950/40 transition-all"
+                  title={`Посмотреть контакты снабженца: ${procurementUserName}`}
+                >
+                  Снабженец: {procurementUserName}
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Approval Dashboard */}
+        <div className="flex items-center justify-center p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 gap-4 md:gap-8 shadow-sm">
+          <div className="flex flex-col items-center gap-1.5">
+            <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none">Согласователь 1</span>
+            <div className={cn(
+               "flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all",
+               pmApproved 
+                 ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm shadow-emerald-500/10" 
+                 : "bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800 text-slate-300 dark:text-slate-600"
+            )}>
+              {pmApproved ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5 opacity-30" />}
+              <span className="text-xs font-bold">{pmApproved ? pmApproverName : 'Ожидает'}</span>
+            </div>
+            {status === 'pending' && !pmApproved && (profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && (
+              <button 
+                onClick={() => handleSave('approve_pm')}
+                className="mt-1 text-[9px] bg-emerald-500 text-white px-3 py-1 rounded-lg font-black uppercase tracking-widest hover:bg-emerald-600 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all"
+              >
+                СОГЛАСОВАТЬ 1
+              </button>
+            )}
+          </div>
+
+          <div className="w-px h-10 bg-slate-200 dark:bg-slate-800 hidden sm:block" />
+
+          <div className="flex flex-col items-center gap-1.5">
+            <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none">Согласователь 2</span>
+            <div className={cn(
+               "flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all",
+               adminApproved 
+                 ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm shadow-emerald-500/10" 
+                 : "bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800 text-slate-300 dark:text-slate-600"
+            )}>
+              {adminApproved ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5 opacity-30" />}
+              <span className="text-xs font-bold">{adminApproved ? adminApproverName : 'Ожидает'}</span>
+            </div>
+            {status === 'pending' && !adminApproved && (profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && (
+              <button 
+                onClick={() => handleSave('approve_admin')}
+                className="mt-1 text-[9px] bg-emerald-500 text-white px-3 py-1 rounded-lg font-black uppercase tracking-widest hover:bg-emerald-600 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all"
+              >
+                СОГЛАСОВАТЬ 2
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-1 shadow-sm">
+            <button onClick={handleExcelExport} className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all" title="Экспорт в Excel">
+              <Download className="w-5 h-5" />
+            </button>
+            <label className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer" title="Импорт из Excel">
+              <Upload className="w-5 h-5" />
+              <input type="file" accept=".xlsx,.xls" onChange={handleExcelImport} className="hidden" />
+            </label>
+            <button 
+              onClick={() => setPrintModalOpen(true)}
+              className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer" 
+              title="Печать"
+            >
+              <Printer className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-1 hidden md:block" />
+          <div className="flex items-center gap-2">
+            {(id && id !== 'new') && status === 'approved' && (profile?.role === 'admin' || profile?.role === 'super_admin') && (
+              <button 
+                onClick={() => setProcurementModalOpen(true)}
+                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20 font-bold cursor-pointer whitespace-nowrap"
+                title="Взять заявку в работу снабжения"
+              >
+                <Package2 className="w-4 h-4" />
+                <span>В снабжение</span>
+              </button>
+            )}
+            {(id && id !== 'new') && (status === 'approved' || status === 'working' || status === 'ordered' || (profile?.role === 'super_admin' && status === 'pending')) && (
+              <button 
+                onClick={() => setDeliveryModalOpen(true)}
+                className="flex items-center gap-2 px-5 py-2.5 bg-sky-600 text-white rounded-xl hover:bg-sky-700 transition-all shadow-lg shadow-sky-600/20 font-bold cursor-pointer whitespace-nowrap"
+                title="Доставлено (Подтвердить получение и загрузить УПД)"
+              >
+                <PackageCheck className="w-4 h-4" />
+                <span>Доставлено</span>
+              </button>
+            )}
+            {canEdit && (
+              <button 
+                onClick={() => handleSave()} 
+                className="flex items-center gap-2 px-5 py-2.5 bg-primary-900 text-white rounded-xl hover:opacity-90 transition-all shadow-lg shadow-primary-900/20 font-bold"
+              >
+                <Save className="w-4 h-4" />
+                <span className="hidden sm:inline">Сохранить</span>
+              </button>
+            )}
+            {status === 'draft' && (
+              <button 
+                onClick={() => handleSave('pending')} 
+                className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/20 font-bold"
+              >
+                <Check className="w-4 h-4" />
+                 <span className="hidden sm:inline">Отправить</span>
+                <span className="sm:hidden">Отправить</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Header Fields Card */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 bg-white dark:bg-slate-900 p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-200/20 dark:shadow-none transition-all">
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Название заявки</label>
+          <input 
+            type="text"
+            value={title}
+            onChange={e => setTitle(e.target.value)}
+            disabled={!canEdit}
+            placeholder="Напр: Арматура для фундамента"
+            className="w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-250 dark:border-slate-800 focus:border-primary-900 dark:focus:border-primary-600 focus:ring-2 focus:ring-primary-950/10 dark:focus:ring-primary-650/10 rounded-2xl px-4 py-3.5 outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed font-bold shadow-sm"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Проект (Объект)</label>
+          <select 
+            value={projectId} 
+            onChange={e => setProjectId(e.target.value)}
+            disabled={!canEdit}
+            className="w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-250 dark:border-slate-800 focus:border-primary-900 dark:focus:border-primary-600 focus:ring-2 focus:ring-primary-950/10 dark:focus:ring-primary-650/10 rounded-2xl px-4 py-3.5 outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed font-bold appearance-none cursor-pointer shadow-sm"
+          >
+            <option value="">Выберите объект</option>
+            {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Шифр бюджета</label>
+          <select 
+            value={budgetCodeId} 
+            onChange={e => {
+              setBudgetCodeId(e.target.value);
+              const bc = budgetCodes.find(c => c.id === e.target.value);
+              const p = projects.find(pr => pr.id === projectId);
+              if (bc) {
+                const fullCode = p?.baseCode ? `${p.baseCode}-${bc.code}` : bc.code;
+                setBudgetCode(fullCode);
+              }
+            }}
+            disabled={!projectId || !canEdit}
+            className="w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-250 dark:border-slate-800 focus:border-primary-900 dark:focus:border-primary-600 focus:ring-2 focus:ring-primary-950/10 dark:focus:ring-primary-650/10 rounded-2xl px-4 py-3.5 outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed font-bold appearance-none cursor-pointer shadow-sm disabled:bg-slate-50/50 dark:disabled:bg-slate-900/30"
+          >
+            <option value="">Выберите шифр</option>
+            {budgetCodes.map(c => {
+              const p = projects.find(pr => pr.id === projectId);
+              const displayCode = p?.baseCode ? `${p.baseCode}-${c.code}` : c.code;
+              return <option key={c.id} value={c.id}>{displayCode} - {c.name}</option>;
+            })}
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Дата поставки</label>
+          <input 
+            type="date" 
+            value={deliveryDate} 
+            onChange={e => setDeliveryDate(e.target.value)}
+            disabled={!canEdit}
+            className="w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-250 dark:border-slate-800 focus:border-primary-900 dark:focus:border-primary-600 focus:ring-2 focus:ring-primary-950/10 dark:focus:ring-primary-650/10 rounded-2xl px-4 py-3.5 outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed font-bold shadow-sm" 
+          />
+        </div>
+      </div>
+
+      {/* Main Table Grid */}
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-none overflow-hidden min-h-[400px] transition-all" onPaste={handlePaste}>
+        <div className="overflow-x-auto custom-scrollbar min-h-[420px] pb-32">
+          <table className="w-full border-collapse">
+            <thead className="bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-800">
+              {table.getHeaderGroups().map(headerGroup => (
+                <tr key={headerGroup.id}>
+                  {headerGroup.headers.map(header => (
+                    <th key={header.id} className="px-4 py-4 text-left text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest" style={{ width: header.getSize() }}>
+                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                    </th>
+                  ))}
+                </tr>
+              ))}
+            </thead>
+            <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+              {table.getRowModel().rows.map(row => (
+                <tr key={row.id} className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors relative hover:z-10">
+                  {row.getVisibleCells().map(cell => (
+                    <td key={cell.id} className="px-3 py-3 align-top">
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="p-4 bg-slate-50/30 dark:bg-slate-800/10 border-t border-slate-50 dark:border-slate-800">
+          <button 
+            onClick={addNewRow}
+            className="flex items-center gap-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 dark:hover:text-primary-400 font-bold uppercase tracking-widest text-[11px] px-6 py-3 hover:bg-white dark:hover:bg-slate-800 rounded-xl transition-all active:scale-95"
+          >
+            <Plus className="w-5 h-5" />
+            Добавить строку
+          </button>
+        </div>
+      </div>
+
+      {/* Footer Info */}
+      <div className="flex flex-col lg:flex-row gap-6 transition-all">
+        <div className="flex-1 space-y-6">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm transition-all focus-within:shadow-md">
+            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest mb-2 block px-1">Комментарий к заявке</label>
+            <textarea 
+              value={comment} 
+              onChange={e => setComment(e.target.value)}
+              className="w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-250 dark:border-slate-800 focus:border-primary-900 dark:focus:border-primary-600 focus:ring-2 focus:ring-primary-950/10 dark:focus:ring-primary-650/10 rounded-2xl px-4 py-3 outline-none transition-all min-h-[100px] shadow-sm font-semibold"
+              placeholder="Уточнения по разгрузке, контакты..."
+            />
+          </div>
+
+          {/* Attachments Section */}
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm transition-all">
+            <div className="flex items-center justify-between mb-4 px-1">
+              <div className="flex items-center gap-2">
+                <Paperclip className="w-5 h-5 text-slate-400" />
+                <h3 className="font-bold text-slate-900 dark:text-white">Вложения</h3>
+              </div>
+              <label className="text-[10px] font-black text-primary-600 hover:text-primary-700 dark:text-primary-500 dark:hover:text-primary-400 cursor-pointer flex items-center gap-1 transition-colors uppercase tracking-widest">
+                <Plus className="w-4 h-4" /> Прикрепить файл
+                <input type="file" onChange={handleFileUpload} className="hidden" />
+              </label>
+            </div>
+            
+            {attachments.length === 0 ? (
+              <p className="text-sm text-slate-400 dark:text-slate-600 italic px-1">Нет прикрепленных файлов (счета, КП, фото)</p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {attachments.map(att => (
+                  <div key={att.id} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 rounded-2xl group border border-transparent hover:border-slate-200 dark:hover:border-slate-700 transition-all">
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-xl flex items-center justify-center shrink-0 shadow-sm">
+                        <FileText className="w-5 h-5 text-blue-500 dark:text-blue-400" />
+                      </div>
+                      <div className="overflow-hidden">
+                        <p className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate">{att.name}</p>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase font-bold tracking-tighter">{(att.size / 1024).toFixed(1)} KB • {att.uploadedBy}</p>
+                      </div>
+                    </div>
+                    <button className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white opacity-0 group-hover:opacity-100 transition-all">
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="lg:w-80 space-y-6">
+          {/* Audit Log / History */}
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm transition-all">
+            <div className="flex items-center gap-2 mb-4 px-1">
+              <History className="w-5 h-5 text-slate-400" />
+              <h3 className="font-bold text-slate-900 dark:text-white">История</h3>
+            </div>
+            <div className="space-y-4 max-h-[300px] overflow-y-auto custom-scrollbar px-1">
+              {logs.length === 0 ? (
+                <p className="text-xs text-slate-400 dark:text-slate-600">История пуста</p>
+              ) : (
+                logs.map((log, idx) => (
+                  <div key={log.id} className="relative pl-4 border-l-2 border-slate-100 dark:border-slate-800 py-1 transition-all hover:translate-x-1">
+                    <div className={cn(
+                      "absolute left-[-5px] top-2 w-2 h-2 rounded-full ring-4 ring-white dark:ring-slate-900 transition-all",
+                      idx === 0 ? "bg-primary-500 animate-pulse" : "bg-slate-300 dark:bg-slate-700"
+                    )} />
+                    <p className="text-xs font-bold text-slate-700 dark:text-slate-200">{log.userName}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">{log.action}: {log.details}</p>
+                    <p className="text-[9px] text-slate-400 dark:text-slate-500 uppercase font-bold mt-1 tracking-tight">{new Date(log.createdAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Suppliers Logic Datalist */}
+      <datalist id="suppliers-list">
+        {suppliers.map(s => <option key={s.id} value={s.name} />)}
+      </datalist>
+
+      <PrintModal
+        isOpen={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        requestNumber={requestNumber || 'ЧЕРНОВИК'}
+        title={title}
+        projectName={projectName}
+        budgetCode={budgetCode}
+        deliveryDate={deliveryDate}
+        comment={comment}
+        status={status}
+        pmApproved={pmApproved}
+        pmApproverName={pmApproverName}
+        adminApproved={adminApproved}
+        adminApproverName={adminApproverName}
+        authorName={authorName || profile?.fullName || 'Автосохранение'}
+        items={data}
+        companyName={companyName}
+        createdAt={createdAt || new Date().toISOString()}
+      />
+
+      {id && id !== 'new' && (
+        <DeliveryModal
+          isOpen={deliveryModalOpen}
+          onClose={() => setDeliveryModalOpen(false)}
+          request={{ id, status }}
+          items={data}
+          profile={profile}
+        />
+      )}
+
+      {id && id !== 'new' && (
+        <ProcurementModal
+          isOpen={procurementModalOpen}
+          onClose={() => setProcurementModalOpen(false)}
+          request={{ id, status }}
+          profile={profile}
+        />
+      )}
+    </div>
+  );
+}

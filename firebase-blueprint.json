@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "Company": {
+      "title": "Компания",
+      "description": "Строительная компания (тенант)",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "Название компании" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name"]
+    },
+    "User": {
+      "title": "Пользователь",
+      "description": "Сотрудник компании",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "fullName": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "foreman", "procurement", "manager"] },
+        "companyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "fullName", "role", "companyId"]
+    },
+    "Project": {
+      "title": "Проект",
+      "description": "Строительный объект",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "address": { "type": "string" },
+        "companyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "companyId"]
+    },
+    "BudgetCode": {
+      "title": "Шифр бюджета",
+      "description": "Раздел бюджета (АР, ЭОМ и т.д.)",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "projectId": { "type": "string" },
+        "companyId": { "type": "string" }
+      },
+      "required": ["code", "projectId", "companyId"]
+    },
+    "Supplier": {
+      "title": "Поставщик",
+      "description": "Поставщик материалов",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "contacts": { "type": "string" },
+        "inn": { "type": "string" },
+        "companyId": { "type": "string" }
+      },
+      "required": ["name", "companyId"]
+    },
+    "InternalCompany": {
+      "title": "Внутренняя компания",
+      "description": "Собственная дочерняя или смежная организация",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "activityType": { "type": "string" },
+        "projectRoles": { "type": "array" },
+        "requisites": { "type": "object" },
+        "companyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "companyId"]
+    },
+    "Contractor": {
+      "title": "Подрядчик",
+      "description": "Внешняя подрядная организация",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "projectIds": { "type": "array" },
+        "contacts": { "type": "string" },
+        "employees": { "type": "array" },
+        "companyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "projectIds", "companyId"]
+    },
+    "Request": {
+      "title": "Заявка",
+      "description": "Заявка на поставку материалов",
+      "type": "object",
+      "properties": {
+        "number": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "projectId": { "type": "string" },
+        "projectName": { "type": "string" },
+        "budgetCodeId": { "type": "string" },
+        "budgetCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "pending", "approved", "working", "ordered", "delivered", "rejected"] },
+        "deliveryDate": { "type": "string", "format": "date" },
+        "comment": { "type": "string" },
+        "totalSum": { "type": "number" },
+        "companyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["number", "authorId", "projectId", "budgetCodeId", "status", "companyId"]
+    },
+    "RequestItem": {
+      "title": "Позиция заявки",
+      "description": "Отдельный материал в заявке",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "index": { "type": "number" },
+        "materialName": { "type": "string" },
+        "unit": { "type": "string" },
+        "quantity": { "type": "number" },
+        "price": { "type": "number" },
+        "sum": { "type": "number" },
+        "supplierName": { "type": "string" },
+        "article": { "type": "string" },
+        "note": { "type": "string" },
+        "companyId": { "type": "string" }
+      },
+      "required": ["requestId", "materialName", "companyId"]
+    },
+    "Attachment": {
+      "title": "Вложение",
+      "description": "Файл, прикрепленный к заявке",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "name": { "type": "string" },
+        "url": { "type": "string" },
+        "size": { "type": "number" },
+        "type": { "type": "string" },
+        "uploadedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "name", "url"]
+    },
+    "AuditLog": {
+      "title": "Лог изменений",
+      "description": "История действий с заявкой",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "action": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "userId", "action"]
+    },
+    "Notification": {
+      "title": "Уведомление",
+      "description": "Системное уведомление для пользователя",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["status_change", "approval_required", "info"] },
+        "link": { "type": "string" },
+        "read": { "type": "boolean" },
+        "companyId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "read", "companyId"]
+    }
+  },
+  "firestore": {
+    "/companies/{companyId}": { "schema": "Company", "description": "Данные компании" },
+    "/users/{userId}": { "schema": "User", "description": "Профили пользователей" },
+    "/projects/{projectId}": { "schema": "Project", "description": "Проекты объектов" },
+    "/budget_codes/{codeId}": { "schema": "BudgetCode", "description": "Шифры разделов бюджета" },
+    "/suppliers/{supplierId}": { "schema": "Supplier", "description": "Справочник поставщиков" },
+    "/internal_companies/{id}": { "schema": "InternalCompany", "description": "Собственные организации" },
+    "/contractors/{id}": { "schema": "Contractor", "description": "Справочник подрядчиков" },
+    "/requests/{requestId}": { "schema": "Request", "description": "Заявки" },
+    "/requests/{requestId}/items/{itemId}": { "schema": "RequestItem", "description": "Позиции в заявке" },
+    "/notifications/{notificationId}": { "schema": "Notification", "description": "Уведомления пользователей" }
+  }
+}

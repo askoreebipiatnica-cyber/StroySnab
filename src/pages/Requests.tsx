@@ -1,0 +1,1356 @@
+import { useEffect, useState, useRef, useMemo } from 'react';
+import { collection, query, where, getDocs, orderBy, doc, updateDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { useAuth } from '../hooks/useAuth';
+import { Link } from 'react-router-dom';
+import { 
+  Plus, 
+  Search, 
+  Filter, 
+  ChevronRight,
+  ChevronDown,
+  MoreVertical,
+  Download,
+  Check,
+  X,
+  UserCheck,
+  ShieldCheck,
+  ChevronUp,
+  Package2,
+  PackageCheck,
+  Trash2
+} from 'lucide-react';
+import { formatDate } from '../lib/utils';
+import { toast } from 'react-hot-toast';
+import { motion, AnimatePresence } from 'motion/react';
+import * as XLSX from 'xlsx';
+import DeliveryModal from '../components/DeliveryModal';
+import ProcurementModal from '../components/ProcurementModal';
+
+export default function Requests() {
+  const { profile } = useAuth();
+  const [requests, setRequests] = useState<any[]>([]);
+  const [projects, setProjects] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [filters, setFilters] = useState({
+    number: '',
+    title: '',
+    budgetCode: '',
+    date: '',
+    author: ''
+  });
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedItems, setExpandedItems] = useState<any[]>([]);
+  const [itemsLoading, setItemsLoading] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
+  const [bulkRejectTargets, setBulkRejectTargets] = useState<any[]>([]);
+  const [sortBy, setSortBy] = useState<'createdAt' | 'deliveryDate'>('createdAt');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  // Deletion Confirmation State
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<any[]>([]);
+
+  const canDeleteRequest = (request: any) => {
+    if (!profile) return false;
+    if (profile.role === 'admin' || profile.role === 'super_admin') return true;
+    return request.authorId === profile.uid && request.status === 'draft';
+  };
+
+  const handleOpenDelete = (request: any) => {
+    setDeleteTargets([request]);
+    setDeleteConfirmOpen(true);
+  };
+
+  const handleBulkDeleteClick = () => {
+    const targets = requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r));
+    if (targets.length === 0) {
+      toast.error('Нет подходящих заявок для удаления');
+      return;
+    }
+    setDeleteTargets(targets);
+    setDeleteConfirmOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    if (deleteTargets.length === 0) return;
+    const loadingToast = toast.loading(deleteTargets.length === 1 ? 'Удаление заявки...' : 'Массовое удаление заявок...');
+    try {
+      const promises = deleteTargets.map(request => deleteDoc(doc(db, 'requests', request.id)));
+      await Promise.all(promises);
+      toast.dismiss(loadingToast);
+      toast.success(deleteTargets.length === 1 ? 'Заявка успешно удалена!' : `Успешно удалено заявок: ${deleteTargets.length}!`);
+      
+      const deletedIds = deleteTargets.map(t => t.id);
+      setSelectedIds(prev => prev.filter(id => !deletedIds.includes(id)));
+      
+      setDeleteConfirmOpen(false);
+      setDeleteTargets([]);
+    } catch (error: any) {
+      toast.dismiss(loadingToast);
+      toast.error('Ошибка при удалении: ' + error.message);
+    }
+  };
+
+  // Delivery Modal State
+  const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
+  const [selectedRequestForDelivery, setSelectedRequestForDelivery] = useState<any>(null);
+  const [selectedRequestItems, setSelectedRequestItems] = useState<any[]>([]);
+
+  // Procurement Modal State
+  const [procurementModalOpen, setProcurementModalOpen] = useState(false);
+  const [selectedRequestForProcurement, setSelectedRequestForProcurement] = useState<any>(null);
+
+  const handleOpenProcurement = (request: any) => {
+    setSelectedRequestForProcurement(request);
+    setProcurementModalOpen(true);
+  };
+
+  const handleOpenDelivery = async (request: any) => {
+    setSelectedRequestForDelivery(request);
+    // Fetch items specifically for the modal
+    try {
+      const snap = await getDocs(collection(db, `requests/${request.id}/items`));
+      const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      setSelectedRequestItems(items);
+    } catch (e) {
+      console.warn('Could not load specific subcollection items, using empty fallback:', e);
+      setSelectedRequestItems([]);
+    } finally {
+      setDeliveryModalOpen(true);
+    }
+  };
+
+  const fetchItems = async (requestId: string) => {
+    setItemsLoading(true);
+    try {
+      const snap = await getDocs(collection(db, `requests/${requestId}/items`));
+      setExpandedItems(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setItemsLoading(false);
+    }
+  };
+
+  const toggleExpand = (requestId: string) => {
+    if (expandedId === requestId) {
+      setExpandedId(null);
+      setExpandedItems([]);
+    } else {
+      setExpandedId(requestId);
+      fetchItems(requestId);
+    }
+  };
+
+  useEffect(() => {
+    if (!profile) return;
+    
+    const projectCacheKey = `projects_${profile.companyId}_${profile.role}`;
+    const requestsCacheKey = `requests_${profile.companyId}_${profile.role}`;
+
+    // Load projects from cache if exists
+    const cachedProjects = localStorage.getItem(projectCacheKey);
+    if (cachedProjects) {
+      try {
+        setProjects(JSON.parse(cachedProjects));
+      } catch (e) {
+        console.warn("Error parsing cached projects:", e);
+      }
+    }
+
+    // Load requests from cache if exists
+    const cachedRequests = localStorage.getItem(requestsCacheKey);
+    if (cachedRequests) {
+      try {
+        setRequests(JSON.parse(cachedRequests));
+        setLoading(false);
+      } catch (e) {
+        console.warn("Error parsing cached requests:", e);
+      }
+    }
+
+    // Fetch projects
+    getDocs(query(collection(db, 'projects'), where('companyId', '==', profile.companyId)))
+      .then(projSnap => {
+        let allProj = projSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        if (profile.role === 'employee') {
+          const allowedIds = profile.assignedProjectIds || [];
+          allProj = allProj.filter(p => allowedIds.includes(p.id));
+        }
+        setProjects(allProj);
+        localStorage.setItem(projectCacheKey, JSON.stringify(allProj));
+      });
+
+    // Real-time requests listener
+    const q = query(
+      collection(db, 'requests'),
+      where('companyId', '==', profile.companyId),
+      orderBy('createdAt', 'desc')
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      let rawRequests = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+      if (profile.role === 'employee') {
+        const allowedIds = profile.assignedProjectIds || [];
+        rawRequests = rawRequests.filter((r: any) => allowedIds.includes(r.projectId || ''));
+      }
+      setRequests(rawRequests);
+      localStorage.setItem(requestsCacheKey, JSON.stringify(rawRequests));
+      setLoading(false);
+    }, (error) => {
+      console.error("Requests listener error:", error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [profile]);
+
+  const exportToExcel = () => {
+    const ws = XLSX.utils.json_to_sheet(requests.map(r => ({
+      'Номер': r.number,
+      'Название': r.title,
+      'Статус': statusLabels[r.status] || r.status,
+      'Проект': r.projectName,
+      'Шифр': r.budgetCode,
+      'Автор': r.authorName,
+      'Дата': formatDate(r.date)
+    })));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Заявки");
+    XLSX.writeFile(wb, "Все_заявки.xlsx");
+  };
+
+  const statusColors: any = {
+    draft: 'bg-gray-100 text-gray-600',
+    pending: 'bg-amber-100 text-amber-600',
+    approved: 'bg-emerald-100 text-emerald-600',
+    working: 'bg-blue-100 text-blue-600 border border-blue-200 shadow-sm shadow-blue-50/50',
+    ordered: 'bg-indigo-100 text-indigo-600',
+    delivered: 'bg-blue-100 text-blue-800',
+    rejected: 'bg-red-100 text-red-600',
+  };
+
+  const statusLabels: any = {
+    draft: 'Черновик',
+    pending: 'На согласовании',
+    approved: 'Согласовано',
+    working: 'В работе (Снабжение)',
+    ordered: 'Заказано',
+    delivered: 'Доставлено',
+    rejected: 'Отклонено',
+  };
+
+  const handleQuickStatus = async (request: any, action: 'approve_pm' | 'approve_admin' | 'approved' | 'rejected' | 'pending' | 'working' | 'ordered') => {
+    if (!profile) return;
+    
+    try {
+      const updateData: any = {
+        updatedAt: new Date().toISOString()
+      };
+
+      const isEligibleApprover = profile.isApprover || profile.role === 'admin' || profile.role === 'super_admin';
+      const isAdmin = profile.role === 'admin' || profile.role === 'super_admin';
+
+      if (action === 'approve_pm') {
+        if (!isEligibleApprover) {
+          toast.error('Недостаточно прав для согласования');
+          return;
+        }
+        if (profile.role === 'super_admin') {
+          updateData.pmApproved = true;
+          updateData.adminApproved = true;
+          updateData.pmApproverName = profile.fullName + ' (Super Admin)';
+          updateData.adminApproverName = profile.fullName + ' (Super Admin)';
+          updateData.status = 'approved';
+          toast.success('Заявка полностью согласована Супер-администратором');
+        } else {
+          updateData.pmApproved = true;
+          updateData.pmApproverName = profile.fullName;
+          updateData.status = (request.adminApproved || request.finalApproved) ? 'approved' : 'pending';
+          toast.success('Согласовано как Согласователь 1');
+        }
+      } else if (action === 'approve_admin') {
+        if (!isEligibleApprover) {
+          toast.error('Недостаточно прав для согласования');
+          return;
+        }
+        if (profile.role === 'super_admin') {
+          updateData.pmApproved = true;
+          updateData.adminApproved = true;
+          updateData.pmApproverName = profile.fullName + ' (Super Admin)';
+          updateData.adminApproverName = profile.fullName + ' (Super Admin)';
+          updateData.status = 'approved';
+          toast.success('Заявка полностью согласована Супер-администратором');
+        } else {
+          if (request.pmApproved && request.pmApproverName?.split(' (')[0] === profile.fullName) {
+             toast.error('Один человек не может согласовать заявку дважды');
+             return;
+          }
+          updateData.adminApproved = true;
+          updateData.adminApproverName = profile.fullName;
+          updateData.status = request.pmApproved ? 'approved' : 'pending';
+          toast.success('Согласовано как Согласователь 2');
+        }
+      } else if (action === 'approved') {
+        if (!isEligibleApprover) return;
+        
+        if (profile.role === 'super_admin') {
+          updateData.pmApproved = true;
+          updateData.adminApproved = true;
+          updateData.pmApproverName = profile.fullName + ' (Super Admin)';
+          updateData.adminApproverName = profile.fullName + ' (Super Admin)';
+          updateData.status = 'approved';
+          toast.success('Согласовано Супер-администратором');
+        } else if (!request.pmApproved) {
+          updateData.pmApproved = true;
+          updateData.pmApproverName = profile.fullName;
+          updateData.status = (request.adminApproved || request.finalApproved) ? 'approved' : 'pending';
+          toast.success('Согласовано как Согласователь 1');
+        } else if (!request.adminApproved && !request.finalApproved) {
+          if (request.pmApproverName?.split(' (')[0] === profile.fullName) {
+             toast.error('Вы уже согласовали эту заявку');
+             return;
+          }
+          updateData.adminApproved = true;
+          updateData.adminApproverName = profile.fullName;
+          updateData.status = request.pmApproved ? 'approved' : 'pending';
+          toast.success('Согласовано как Согласователь 2');
+        } else {
+          return;
+        }
+      } else if (action === 'rejected') {
+        updateData.status = 'rejected';
+        toast.error('Заявка отклонена');
+      } else if (action === 'working') {
+        if (!isAdmin) return;
+        updateData.status = 'working';
+        toast.success('Заявка передана в работу снабжения');
+      } else if (action === 'ordered') {
+        if (!isAdmin) return;
+        updateData.status = 'ordered';
+        toast.success('Заявка отмечена как Заказано');
+      }
+
+      await updateDoc(doc(db, 'requests', request.id), updateData);
+    } catch (error: any) {
+      toast.error('Ошибка: ' + error.message);
+    }
+  };
+
+  const filteredRequests = useMemo(() => {
+    const filtered = requests.filter(r => {
+      const matchesSearch = !searchTerm || (
+        r.number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        r.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        r.projectName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        r.budgetCode?.toLowerCase().includes(searchTerm.toLowerCase())
+      );
+
+      const matchesNumber = !filters.number || r.number?.toLowerCase().includes(filters.number.toLowerCase());
+      const matchesTitle = !filters.title || r.title?.toLowerCase().includes(filters.title.toLowerCase());
+      const matchesBudgetCode = !filters.budgetCode || r.budgetCode?.toLowerCase().includes(filters.budgetCode.toLowerCase());
+      const matchesDate = !filters.date || r.date?.includes(filters.date);
+      const matchesAuthor = !filters.author || r.authorName?.toLowerCase().includes(filters.author.toLowerCase());
+
+      return matchesSearch && matchesNumber && matchesTitle && matchesBudgetCode && matchesDate && matchesAuthor;
+    });
+
+    return [...filtered].sort((a, b) => {
+      let valA = sortBy === 'createdAt' ? (a.createdAt || a.date || '') : (a.deliveryDate || '');
+      let valB = sortBy === 'createdAt' ? (b.createdAt || b.date || '') : (b.deliveryDate || '');
+
+      if (!valA && valB) return 1;
+      if (valA && !valB) return -1;
+      if (!valA && !valB) return 0;
+
+      if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
+      if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [requests, searchTerm, filters, sortBy, sortOrder]);
+
+  const handleSelectRow = (requestId: string) => {
+    setSelectedIds(prev => 
+      prev.includes(requestId) 
+        ? prev.filter(id => id !== requestId) 
+        : [...prev, requestId]
+    );
+  };
+
+  const handleSelectAll = () => {
+    const visibleIds = filteredRequests.map(r => r.id);
+    const allVisibleSelected = visibleIds.every(id => selectedIds.includes(id));
+    
+    if (allVisibleSelected) {
+      setSelectedIds(prev => prev.filter(id => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds(prev => {
+        const uniqueIds = new Set([...prev, ...visibleIds]);
+        return Array.from(uniqueIds);
+      });
+    }
+  };
+
+  const handleBulkStatusChange = async (action: 'approve_pm' | 'approve_admin' | 'working' | 'ordered' | 'rejected') => {
+    if (!profile) return;
+    
+    const selectedRequests = requests.filter(r => selectedIds.includes(r.id));
+    let targets: any[] = [];
+    let statusMsg = '';
+    
+    const isAdmin = profile.role === 'admin' || profile.role === 'super_admin';
+    const isEligibleApprover = profile.isApprover || isAdmin;
+    
+    if (action === 'approve_pm') {
+      if (!isEligibleApprover) {
+        toast.error('Недостаточно прав для согласования');
+        return;
+      }
+      targets = selectedRequests.filter(r => r.status === 'pending' && !r.pmApproved);
+      statusMsg = 'Согласование (Согласователь 1)';
+    } else if (action === 'approve_admin') {
+      if (!isEligibleApprover) {
+        toast.error('Недостаточно прав для согласования');
+        return;
+      }
+      targets = selectedRequests.filter(r => r.status === 'pending' && !(r.adminApproved || r.finalApproved));
+      // Filter out duplicate attempts where the same person already approved as PM
+      targets = targets.filter(r => {
+        if (r.pmApproved && r.pmApproverName?.split(' (')[0] === profile.fullName) {
+          return false;
+        }
+        return true;
+      });
+      statusMsg = 'Согласование (Согласователь 2)';
+    } else if (action === 'rejected') {
+      const targetsToReject = selectedRequests.filter(r => r.status !== 'rejected' && r.status !== 'delivered');
+      if (targetsToReject.length === 0) {
+        toast.error('Нет подходящих заявок для отклонения');
+        return;
+      }
+      setBulkRejectTargets(targetsToReject);
+      setRejectConfirmOpen(true);
+      return;
+    } else if (action === 'working') {
+      if (!isAdmin) {
+        toast.error('Недостаточно прав для передачи в работу');
+        return;
+      }
+      targets = selectedRequests.filter(r => r.status === 'approved');
+      statusMsg = 'В работу';
+    } else if (action === 'ordered') {
+      if (!isAdmin) {
+        toast.error('Недостаточно прав для отметки заказов');
+        return;
+      }
+      targets = selectedRequests.filter(r => r.status === 'working');
+      statusMsg = 'Заказ';
+    }
+
+    if (targets.length === 0) {
+      toast.error('Нет подходящих заявок для выбранного действия');
+      return;
+    }
+
+    const loadingToast = toast.loading(`Выполнение массового действия: ${statusMsg}...`);
+    
+    try {
+      const promises = targets.map(request => {
+        const updateData: any = {
+          updatedAt: new Date().toISOString()
+        };
+        
+        if (action === 'approve_pm') {
+          if (profile.role === 'super_admin') {
+            updateData.pmApproved = true;
+            updateData.adminApproved = true;
+            updateData.pmApproverName = profile.fullName + ' (Super Admin)';
+            updateData.adminApproverName = profile.fullName + ' (Super Admin)';
+            updateData.status = 'approved';
+          } else {
+            updateData.pmApproved = true;
+            updateData.pmApproverName = profile.fullName;
+            updateData.status = (request.adminApproved || request.finalApproved) ? 'approved' : 'pending';
+          }
+        } else if (action === 'approve_admin') {
+          if (profile.role === 'super_admin') {
+            updateData.pmApproved = true;
+            updateData.adminApproved = true;
+            updateData.pmApproverName = profile.fullName + ' (Super Admin)';
+            updateData.adminApproverName = profile.fullName + ' (Super Admin)';
+            updateData.status = 'approved';
+          } else {
+            updateData.adminApproved = true;
+            updateData.adminApproverName = profile.fullName;
+            updateData.status = request.pmApproved ? 'approved' : 'pending';
+          }
+        } else if (action === 'working') {
+          updateData.status = 'working';
+          updateData.workingAt = new Date().toISOString();
+          updateData.procurementUserId = profile.uid;
+          updateData.procurementUserName = profile.fullName;
+          updateData.procurementUserEmail = profile.email || '';
+          updateData.workingById = profile.uid;
+          updateData.workingByName = profile.fullName;
+        } else if (action === 'ordered') {
+          updateData.status = 'ordered';
+        }
+        
+        return updateDoc(doc(db, 'requests', request.id), updateData);
+      });
+      
+      await Promise.all(promises);
+      toast.dismiss(loadingToast);
+      toast.success(`Успешно обновлено заявок: ${targets.length}!`);
+      setSelectedIds([]);
+    } catch (error: any) {
+      toast.dismiss(loadingToast);
+      toast.error('Ошибка при групповом обновлении: ' + error.message);
+    }
+  };
+
+  const confirmBulkReject = async () => {
+    if (bulkRejectTargets.length === 0) return;
+    const loadingToast = toast.loading('Массовое отклонение заявок...');
+    try {
+      const promises = bulkRejectTargets.map(request => {
+        const updateData: any = {
+          status: 'rejected',
+          updatedAt: new Date().toISOString()
+        };
+        return updateDoc(doc(db, 'requests', request.id), updateData);
+      });
+      await Promise.all(promises);
+      toast.dismiss(loadingToast);
+      toast.success(`Успешно отклонено заявок: ${bulkRejectTargets.length}!`);
+      setSelectedIds([]);
+      setRejectConfirmOpen(false);
+      setBulkRejectTargets([]);
+    } catch (error: any) {
+      toast.dismiss(loadingToast);
+      toast.error('Ошибка при отклонении: ' + error.message);
+    }
+  };
+
+  // Virtualization state & logic
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [containerHeight, setContainerHeight] = useState(650);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const handleScroll = () => {
+      setScrollTop(el.scrollTop);
+    };
+
+    el.addEventListener('scroll', handleScroll, { passive: true });
+    
+    const resizeObserver = new ResizeObserver(() => {
+      setContainerHeight(el.clientHeight);
+    });
+    resizeObserver.observe(el);
+
+    // Initial read
+    setScrollTop(el.scrollTop);
+    setContainerHeight(el.clientHeight);
+
+    return () => {
+      el.removeEventListener('scroll', handleScroll);
+      resizeObserver.disconnect();
+    };
+  }, [loading, filteredRequests.length]);
+
+  const rowHeights = useMemo(() => {
+    return filteredRequests.map((request) => {
+      const baseHeight = request.deliveryDate ? 92 : 84;
+      if (expandedId === request.id) {
+        // Safe dynamic height calculation for expanded row
+        const expandedHeight = itemsLoading 
+          ? 80 
+          : (expandedItems.length > 0 ? expandedItems.length * 60 + 90 : 80);
+        return baseHeight + expandedHeight;
+      }
+      return baseHeight; // Standard row height on desktop
+    });
+  }, [filteredRequests, expandedId, expandedItems, itemsLoading]);
+
+  const { offsets, totalHeight } = useMemo(() => {
+    const offsets: number[] = [];
+    let currentOffset = 0;
+    rowHeights.forEach((height) => {
+      offsets.push(currentOffset);
+      currentOffset += height;
+    });
+    return { offsets, totalHeight: currentOffset };
+  }, [rowHeights]);
+
+  const { startIndex, endIndex } = useMemo(() => {
+    if (filteredRequests.length === 0) return { startIndex: 0, endIndex: 0 };
+    
+    const overscan = 6;
+    
+    let start = 0;
+    while (start < filteredRequests.length - 1 && offsets[start + 1] < scrollTop - 200) {
+      start++;
+    }
+    start = Math.max(0, start - overscan);
+
+    let end = start;
+    while (end < filteredRequests.length - 1 && offsets[end] < scrollTop + containerHeight + 200) {
+      end++;
+    }
+    end = Math.min(filteredRequests.length - 1, end + overscan);
+
+    return { startIndex: start, endIndex: end };
+  }, [offsets, scrollTop, containerHeight, filteredRequests.length]);
+
+  const virtualRows = useMemo(() => {
+    const rows = [];
+    for (let i = startIndex; i <= endIndex && i < filteredRequests.length; i++) {
+      rows.push({
+        index: i,
+        request: filteredRequests[i],
+        top: offsets[i],
+        height: rowHeights[i],
+      });
+    }
+    return rows;
+  }, [startIndex, endIndex, filteredRequests, offsets, rowHeights]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Заявки</h2>
+          <p className="text-slate-500 dark:text-slate-400">Управление и отслеживание заявок на поставку.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={exportToExcel}
+            className="flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors font-medium text-slate-600 dark:text-slate-400"
+          >
+            <Download className="w-4 h-4" />
+            Экспорт
+          </button>
+          <Link 
+            to="/requests/new"
+            className="flex items-center gap-2 px-4 py-2 bg-primary-900 text-white rounded-lg hover:opacity-90 transition-all font-medium shadow-sm shadow-primary-900/20"
+          >
+            <Plus className="w-4 h-4" />
+            Новая заявка
+          </Link>
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-4">
+          <div className="flex-1 relative min-w-[240px]">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input 
+              type="text"
+              placeholder="Поиск по номеру, названию, проекту..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all text-sm text-slate-900 dark:text-white"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Sorting Toggles */}
+            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800/60 p-1 rounded-xl">
+              <button
+                onClick={() => {
+                  if (sortBy === 'createdAt') {
+                    setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+                  } else {
+                    setSortBy('createdAt');
+                    setSortOrder('desc');
+                  }
+                }}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer",
+                  sortBy === 'createdAt' 
+                    ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                )}
+                title="Сортировать по дате создания"
+              >
+                <span>Создана</span>
+                {sortBy === 'createdAt' && (
+                  sortOrder === 'asc' ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <button
+                onClick={() => {
+                  if (sortBy === 'deliveryDate') {
+                    setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+                  } else {
+                    setSortBy('deliveryDate');
+                    setSortOrder('asc');
+                  }
+                }}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer",
+                  sortBy === 'deliveryDate' 
+                    ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm"
+                    : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                )}
+                title="Сортировать по дате поставки"
+              >
+                <span>Поставка 🚚</span>
+                {sortBy === 'deliveryDate' && (
+                  sortOrder === 'asc' ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            <button 
+              onClick={() => setShowFilters(!showFilters)}
+              className={cn(
+                "flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-lg transition-all border",
+                showFilters 
+                  ? "bg-primary-900 text-white border-primary-900 shadow-md shadow-primary-900/20" 
+                  : "text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+              )}
+            >
+              <Filter className="w-4 h-4" />
+              Фильтры
+            </button>
+          </div>
+        </div>
+
+        <AnimatePresence>
+          {showFilters && (
+            <motion.div 
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="px-4 py-6 border-b border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+                {[
+                  { label: 'Номер', key: 'number', placeholder: 'Напр: 001', type: 'text' },
+                  { label: 'Название', key: 'title', placeholder: 'Напр: Арматура', type: 'text' },
+                  { label: 'Шифр (Код)', key: 'budgetCode', placeholder: 'Напр: 01.01', type: 'text' },
+                  { label: 'Дата', key: 'date', type: 'date' },
+                  { label: 'Автор', key: 'author', placeholder: 'Имя автора...', type: 'text' }
+                ].map(f => (
+                  <div key={f.key} className="space-y-1.5">
+                    <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">{f.label}</label>
+                    <input 
+                      type={f.type}
+                      value={(filters as any)[f.key]}
+                      onChange={e => setFilters(prev => ({ ...prev, [f.key]: e.target.value }))}
+                      placeholder={f.placeholder}
+                      className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all text-slate-900 dark:text-white"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 flex justify-end">
+                <button 
+                  onClick={() => setFilters({ number: '', title: '', budgetCode: '', date: '', author: '' })}
+                  className="text-[10px] font-black text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 uppercase tracking-widest transition-colors"
+                >
+                  Сбросить фильтры
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Column Headers */}
+        <div className="hidden md:grid grid-cols-[30px_100px_1.1fr_1.1fr_110px_140px_180px_45px] gap-4 px-6 py-3 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 items-center">
+          <div className="flex items-center justify-center">
+            <input 
+              type="checkbox"
+              checked={filteredRequests.length > 0 && filteredRequests.every(r => selectedIds.includes(r.id))}
+              onChange={handleSelectAll}
+              className="w-4 h-4 rounded text-primary-900 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-primary-900 cursor-pointer"
+            />
+          </div>
+          <button 
+            onClick={() => {
+              if (sortBy === 'createdAt') {
+                setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+              } else {
+                setSortBy('createdAt');
+                setSortOrder('desc');
+              }
+            }}
+            className="text-[10px] font-black text-left uppercase tracking-widest flex items-center gap-1 cursor-pointer select-none text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            <span>Номер / Дата</span>
+            {sortBy === 'createdAt' && (
+              sortOrder === 'asc' ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            )}
+          </button>
+          <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Название</span>
+          <button 
+            onClick={() => {
+              if (sortBy === 'deliveryDate') {
+                setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+              } else {
+                setSortBy('deliveryDate');
+                setSortOrder('asc');
+              }
+            }}
+            className="text-[10px] font-black text-left uppercase tracking-widest flex items-center gap-1 cursor-pointer select-none text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            <span>Проект / Шифр / Поставка</span>
+            {sortBy === 'deliveryDate' && (
+              sortOrder === 'asc' ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            )}
+          </button>
+          <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Автор</span>
+          <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Статус / ПРОВЕРКА</span>
+          <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Действия</span>
+          <span></span>
+        </div>
+ 
+        <div 
+          ref={containerRef}
+          className="overflow-y-auto max-h-[650px] scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-800 scrollbar-track-transparent pr-1 relative"
+        >
+          {loading ? (
+            <div className="space-y-4 p-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="h-20 bg-slate-50 dark:bg-slate-800 animate-pulse rounded-2xl" />
+              ))}
+            </div>
+          ) : filteredRequests.length === 0 ? (
+            <div className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900">
+              Заявки не найдены
+            </div>
+          ) : (
+            <div style={{ height: `${totalHeight}px`, position: 'relative', width: '100%' }}>
+              {virtualRows.map((virtualRow) => {
+                const request = virtualRow.request;
+                return (
+                  <div 
+                    key={request.id} 
+                    style={{
+                      position: 'absolute',
+                      top: `${virtualRow.top}px`,
+                      left: 0,
+                      width: '100%',
+                      height: `${virtualRow.height}px`,
+                    }}
+                    className="bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 group overflow-hidden transition-colors"
+                  >
+                    <div className="px-6 py-4 flex items-center justify-between gap-4">
+                      <div className="flex items-center justify-center w-[30px] shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(request.id)}
+                          onChange={() => handleSelectRow(request.id)}
+                          className="w-4 h-4 rounded text-primary-900 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-primary-900 cursor-pointer"
+                        />
+                      </div>
+                      <div className="flex-1 grid grid-cols-2 md:grid-cols-[100px_1.1fr_1.1fr_110px_140px_180px] gap-4 items-center">
+                        <div className="flex flex-col min-w-0">
+                          <Link 
+                            to={`/requests/${request.id}`}
+                            className="font-bold text-slate-900 dark:text-white text-sm hover:text-primary-600 transition-colors uppercase truncate"
+                          >
+                            № {request.number}
+                          </Link>
+                          <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none mt-0.5">{formatDate(request.date)}</span>
+                        </div>
+ 
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">{request.title || 'Без названия'}</span>
+                        </div>
+ 
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[13px] font-bold text-slate-600 dark:text-slate-400 truncate leading-tight">{request.projectName}</span>
+                          <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 font-bold uppercase truncate mt-0.5">{request.budgetCode}</span>
+                          {request.deliveryDate && (
+                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-500 mt-0.5 whitespace-nowrap">
+                              Поставка: {formatDate(request.deliveryDate)}
+                            </span>
+                          )}
+                        </div>
+ 
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-xs font-bold text-slate-500 dark:text-slate-500 truncate">{request.authorName}</span>
+                        </div>
+ 
+                        <div className="flex flex-col gap-1.5 min-w-0 justify-center">
+                          <div className="flex items-center gap-2">
+                             <span className={cn(
+                              "inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest leading-none",
+                              statusColors[request.status] || 'bg-slate-100 text-slate-600'
+                            )}>
+                              {statusLabels[request.status] || request.status}
+                            </span>
+                          </div>
+                          {(request.procurementUserName || request.workingByName) && (
+                            <Link
+                              to={`/users?search=${encodeURIComponent(request.procurementUserName || request.workingByName)}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-[10px] text-sky-600 dark:text-sky-400 font-extrabold hover:underline leading-tight"
+                              title={`Узнать контакты снабженца: ${request.procurementUserName || request.workingByName}`}
+                            >
+                              Снабжение: {request.procurementUserName || request.workingByName}
+                            </Link>
+                          )}
+                          <div className="flex items-center gap-1.5">
+                            <div 
+                              title={request.pmApproved ? `Согласовано (Согласователь): ${request.pmApproverName}` : 'Ожидает Согласователя'}
+                              className={cn(
+                                "w-5 h-5 rounded-md flex items-center justify-center border transition-all",
+                                request.pmApproved 
+                                  ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
+                                  : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
+                              )}
+                            >
+                              <UserCheck className="w-3 h-3" />
+                            </div>
+                            <div 
+                              title={(request.adminApproved || request.finalApproved) ? `Согласовано (Админ): ${request.adminApproverName || request.finalApproverName}` : 'Ожидает Админа'}
+                              className={cn(
+                                "w-5 h-5 rounded-md flex items-center justify-center border transition-all",
+                                (request.adminApproved || request.finalApproved) 
+                                  ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
+                                  : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
+                              )}
+                            >
+                              <ShieldCheck className="w-3 h-3" />
+                            </div>
+                          </div>
+                        </div>
+ 
+                        {/* Explicit actions column */}
+                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          {request.status === 'pending' && (
+                            <>
+                              {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && !request.pmApproved && (
+                                <button 
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleQuickStatus(request, 'approve_pm');
+                                  }}
+                                  className="w-7 h-7 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
+                                  title="Согласовать (Этап 1)"
+                                >
+                                  <Check className="w-4 h-4" />
+                                </button>
+                              )}
+                              {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && !(request.adminApproved || request.finalApproved) && (
+                                <button 
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleQuickStatus(request, 'approve_admin');
+                                  }}
+                                  className="w-7 h-7 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
+                                  title="Согласовать (Этап 2)"
+                                >
+                                  <Check className="w-4 h-4" />
+                                </button>
+                              )}
+                              {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                                <button 
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleQuickStatus(request, 'rejected');
+                                  }}
+                                  className="w-7 h-7 bg-red-500 hover:bg-red-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
+                                  title="Отклонить"
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              )}
+                            </>
+                          )}
+                          {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'approved' && (
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenProcurement(request);
+                              }}
+                              className="px-2 py-1 bg-sky-500 hover:bg-sky-600 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
+                              title="Передать в работу снабжения"
+                            >
+                              <Package2 className="w-3 h-3" />
+                              <span className="hidden lg:inline">В снабжение</span>
+                              <span className="lg:hidden">Работа</span>
+                            </button>
+                          )}
+                          {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'working' && (
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleQuickStatus(request, 'ordered');
+                              }}
+                              className="px-2 py-1 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
+                              title="Отметить как Заказано"
+                            >
+                              <Download className="w-3 h-3 rotate-180" />
+                              <span>Заказать</span>
+                            </button>
+                          )}
+                          {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenDelivery(request);
+                              }}
+                              className="px-2 py-1 bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                              title="Доставлено (Подтвердить получение и загрузить УПД)"
+                            >
+                              <PackageCheck className="w-3.5 h-3.5" />
+                              <span>Доставлено</span>
+                            </button>
+                          )}
+                          {canDeleteRequest(request) && (
+                            <button 
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenDelete(request);
+                              }}
+                              className="p-1 px-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 font-bold rounded-lg transition-all active:scale-95 cursor-pointer text-center flex items-center justify-center shrink-0"
+                              title="Удалить заявку"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {request.status !== 'pending' && request.status !== 'approved' && request.status !== 'working' && request.status !== 'ordered' && !canDeleteRequest(request) && (
+                            <span className="text-[10px] text-slate-400 dark:text-slate-500 font-black uppercase tracking-wider italic">Нет действий</span>
+                          )}
+                        </div>
+                      </div>
+ 
+                      <div className="flex items-center justify-end w-[45px]">
+                        <button 
+                          onClick={() => toggleExpand(request.id)}
+                          className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg transition-all shrink-0 cursor-pointer"
+                        >
+                          {expandedId === request.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+ 
+                    <AnimatePresence>
+                      {expandedId === request.id && (
+                        <motion.div 
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/20 p-6"
+                        >
+                          {itemsLoading ? (
+                            <div className="flex items-center justify-center py-4">
+                              <div className="w-6 h-6 border-2 border-slate-200 dark:border-slate-700 border-t-slate-900 dark:border-t-primary-500 rounded-full animate-spin" />
+                            </div>
+                          ) : (
+                            <div className="space-y-4">
+                              <div className="flex items-center justify-between">
+                                <h4 className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none font-bold">Содержимое заявки ({expandedItems.length})</h4>
+                              </div>
+                              <div className="grid grid-cols-1 gap-2">
+                                {expandedItems.map((item: any) => (
+                                  <div key={item.id} className="flex items-baseline justify-between p-3 bg-white dark:bg-slate-900/50 rounded-xl border border-slate-200 dark:border-slate-800">
+                                    <div className="flex flex-col">
+                                      <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{item.materialName}</span>
+                                      {item.description && <span className="text-[10px] text-slate-400 dark:text-slate-500">{item.description}</span>}
+                                      {request.status === 'delivered' && item.actualDeliveredQuantity !== undefined && (
+                                        <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">Принято: {item.actualDeliveredQuantity} {item.unit || 'шт'}</span>
+                                      )}
+                                    </div>
+                                    <div className="text-right">
+                                      <span className="text-sm font-black text-slate-900 dark:text-white">{item.quantity}</span>
+                                      <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 ml-1 uppercase">{item.unit || 'шт'}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                                {expandedItems.length === 0 && (
+                                  <p className="text-center py-4 text-xs text-slate-400 dark:text-slate-600 italic">В заявке нет позиций</p>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <DeliveryModal 
+        isOpen={deliveryModalOpen}
+        onClose={() => setDeliveryModalOpen(false)}
+        request={selectedRequestForDelivery}
+        items={selectedRequestItems}
+        profile={profile}
+      />
+
+      {procurementModalOpen && selectedRequestForProcurement && (
+        <ProcurementModal
+          isOpen={procurementModalOpen}
+          onClose={() => {
+            setProcurementModalOpen(false);
+            setSelectedRequestForProcurement(null);
+          }}
+          request={selectedRequestForProcurement}
+          profile={profile}
+        />
+      )}
+
+      {/* Confirm Bulk Reject Modal */}
+      <AnimatePresence>
+        {rejectConfirmOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => {
+                setRejectConfirmOpen(false);
+                setBulkRejectTargets([]);
+              }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            />
+            
+            {/* Modal Box */}
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 15 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 15 }}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 overflow-hidden z-10"
+            >
+              <div className="flex items-start gap-4">
+                <div className="p-3 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 rounded-xl shrink-0">
+                  <X className="w-6 h-6" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-wider mb-2">
+                    Подтверждение отклонения
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
+                    Вы уверены, что хотите отклонить <strong className="font-extrabold text-red-600 dark:text-red-400">{bulkRejectTargets.length}</strong> {bulkRejectTargets.length === 1 ? 'выбранную заявку' : bulkRejectTargets.length < 5 ? 'выбранные заявки' : 'выбранных заявок'}? Данное действие изменит их статус на «Отклонена».
+                  </p>
+                  
+                  {/* List of requests being rejected */}
+                  <div className="bg-slate-50 dark:bg-slate-800/40 rounded-xl p-3 max-h-40 overflow-y-auto mb-6 flex flex-col gap-2 border border-slate-100 dark:border-slate-800/60">
+                    {bulkRejectTargets.map((req) => (
+                      <div key={req.id} className="flex justify-between items-center text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="truncate max-w-[70%]">#{req.number} {req.title}</span>
+                        <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-200/60 dark:bg-slate-800 font-black tracking-wider shrink-0 ml-2">
+                          {statusLabels[req.status] || req.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-3 justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRejectConfirmOpen(false);
+                        setBulkRejectTargets([]);
+                      }}
+                      className="px-4 py-2 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold uppercase tracking-wider rounded-lg transition-colors cursor-pointer"
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="button"
+                      onClick={confirmBulkReject}
+                      className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors shadow-sm active:scale-95 cursor-pointer"
+                    >
+                      Отклонить все
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirm Delete Modal */}
+      <AnimatePresence>
+        {deleteConfirmOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => {
+                setDeleteConfirmOpen(false);
+                setDeleteTargets([]);
+              }}
+              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm shadow-2xl"
+            />
+            
+            {/* Modal Box */}
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 15 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 15 }}
+              className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 overflow-hidden z-10"
+            >
+              <div className="flex items-start gap-4">
+                <div className="p-3 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 rounded-xl shrink-0">
+                  <Trash2 className="w-6 h-6" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-wider mb-2">
+                    Подтверждение удаления
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
+                    Вы уверены, что хотите навсегда удалить <strong className="font-extrabold text-red-600 dark:text-red-400">{deleteTargets.length}</strong> {deleteTargets.length === 1 ? 'выбранную заявку' : deleteTargets.length < 5 ? 'выбранные заявки' : 'выбранных заявок'}? Данное действие невозможно отменить!
+                  </p>
+                  
+                  {/* List of requests being deleted */}
+                  <div className="bg-slate-50 dark:bg-slate-800/40 rounded-xl p-3 max-h-40 overflow-y-auto mb-6 flex flex-col gap-2 border border-slate-100 dark:border-slate-800/60">
+                    {deleteTargets.map((req) => (
+                      <div key={req.id} className="flex justify-between items-center text-xs font-bold text-slate-700 dark:text-slate-300">
+                        <span className="truncate max-w-[70%]">#{req.number} {req.title || 'Без названия'}</span>
+                        <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-200/60 dark:bg-slate-800 font-black tracking-wider shrink-0 ml-2">
+                          {statusLabels[req.status] || req.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-3 justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteConfirmOpen(false);
+                        setDeleteTargets([]);
+                      }}
+                      className="px-4 py-2 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold uppercase tracking-wider rounded-lg transition-colors cursor-pointer"
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="button"
+                      onClick={confirmDelete}
+                      className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors shadow-sm active:scale-95 cursor-pointer"
+                    >
+                      Удалить навсегда
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Bulk Actions Floating Panel */}
+      <AnimatePresence>
+        {selectedIds.length > 0 && (
+          <motion.div
+            initial={{ y: 80, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 80, opacity: 0 }}
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-6 py-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col md:flex-row items-center gap-4 max-w-4xl w-[90vw] justify-between cursor-default"
+          >
+            <div className="flex items-center gap-3">
+              <div className="px-3 py-1.5 bg-primary-100 dark:bg-primary-950 text-primary-900 dark:text-primary-300 rounded-lg text-xs font-black tracking-wider uppercase">
+                Выбрано: {selectedIds.length}
+              </div>
+              <button
+                onClick={() => setSelectedIds([])}
+                className="text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                Сбросить
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto py-1 max-w-full md:max-w-[75%] scrollbar-none">
+              {/* PM Approver Action */}
+              {(profile?.isApprover || profile?.role === 'super_admin') && (
+                <button
+                  onClick={() => handleBulkStatusChange('approve_pm')}
+                  className="px-3 py-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  title="Согласовать выбранное как Согласователь (ПМ)"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Согласовать ПМ ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'pending' && !r.pmApproved).length})</span>
+                </button>
+              )}
+
+              {/* Admin Approver Action */}
+              {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                <button
+                  onClick={() => handleBulkStatusChange('approve_admin')}
+                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  title="Согласовать выбранное как Администратор"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Согласовать Админ ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'pending' && !(r.adminApproved || r.finalApproved) && !(r.pmApproved && r.pmApproverName?.split(' (')[0] === profile.fullName && profile.role !== 'super_admin')).length})</span>
+                </button>
+              )}
+
+              {/* In Procurement / Working Action */}
+              {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                <button
+                  onClick={() => handleBulkStatusChange('working')}
+                  className="px-3 py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  title="Передать выбранные APPROVED заявки в работу"
+                >
+                  <Package2 className="w-3.5 h-3.5" />
+                  <span>В работу ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'approved').length})</span>
+                </button>
+              )}
+
+              {/* Order Action */}
+              {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                <button
+                  onClick={() => handleBulkStatusChange('ordered')}
+                  className="px-3 py-2 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  title="Отметить выбранные WORKING заявки как заказанные"
+                >
+                  <Download className="w-3.5 h-3.5 rotate-180" />
+                  <span>Заказать ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'working').length})</span>
+                </button>
+              )}
+
+              {/* Reject Action */}
+              <button
+                onClick={() => handleBulkStatusChange('rejected')}
+                className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 dark:border-none font-bold text-xs uppercase tracking-wider rounded-lg transition-all flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                title="Отклонить выбранные заявки"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Отклонить ({requests.filter(r => selectedIds.includes(r.id) && r.status !== 'rejected' && r.status !== 'delivered').length})</span>
+              </button>
+
+              {/* Delete Action */}
+              {requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r)).length > 0 && (
+                <button
+                  onClick={handleBulkDeleteClick}
+                  className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  title="Удалить выбранные заявки"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Удалить ({requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r)).length})</span>
+                </button>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function cn(...inputs: any[]) {
+  return inputs.filter(Boolean).join(' ');
+}
