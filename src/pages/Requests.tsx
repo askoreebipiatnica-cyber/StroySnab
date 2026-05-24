@@ -43,6 +43,15 @@ export default function Requests() {
   });
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedItems, setExpandedItems] = useState<any[]>([]);
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 768);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [itemsLoading, setItemsLoading] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [rejectConfirmOpen, setRejectConfirmOpen] = useState(false);
@@ -172,6 +181,41 @@ export default function Requests() {
         console.warn("Error parsing cached requests:", e);
       }
     }
+
+    // Automatic draft deletion of requests created more than 30 days ago
+    const cleanOldDrafts = async () => {
+      try {
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+        const draftsQuery = query(
+          collection(db, 'requests'),
+          where('companyId', '==', profile.companyId),
+          where('status', '==', 'draft')
+        );
+
+        const snapshot = await getDocs(draftsQuery);
+        const oldDrafts = snapshot.docs.filter(docSnap => {
+          const data = docSnap.data();
+          const timestamp = data.createdAt || data.date;
+          if (!timestamp) return false;
+          try {
+            return new Date(timestamp) < thirtyDaysAgo;
+          } catch {
+            return false;
+          }
+        });
+
+        if (oldDrafts.length > 0) {
+          console.log(`Auto-deleting ${oldDrafts.length} draft requests older than 30 days.`);
+          await Promise.all(oldDrafts.map(docSnap => deleteDoc(docSnap.ref)));
+        }
+      } catch (err) {
+        console.error("Failed to auto-delete old drafts:", err);
+      }
+    };
+
+    cleanOldDrafts();
 
     // Fetch projects
     getDocs(query(collection(db, 'projects'), where('companyId', '==', profile.companyId)))
@@ -568,6 +612,17 @@ export default function Requests() {
 
   const rowHeights = useMemo(() => {
     return filteredRequests.map((request) => {
+      if (isMobile) {
+        // Safe dynamic height calculation for mobile rows
+        const baseMobileHeight = 165 + (request.deliveryDate ? 16 : 0) + ((request.procurementUserName || request.workingByName) ? 16 : 0);
+        if (expandedId === request.id) {
+          const expandedHeight = itemsLoading 
+            ? 80 
+            : (expandedItems.length > 0 ? expandedItems.length * 56 + 90 : 80);
+          return baseMobileHeight + expandedHeight;
+        }
+        return baseMobileHeight;
+      }
       const baseHeight = request.deliveryDate ? 92 : 84;
       if (expandedId === request.id) {
         // Safe dynamic height calculation for expanded row
@@ -578,7 +633,7 @@ export default function Requests() {
       }
       return baseHeight; // Standard row height on desktop
     });
-  }, [filteredRequests, expandedId, expandedItems, itemsLoading]);
+  }, [filteredRequests, expandedId, expandedItems, itemsLoading, isMobile]);
 
   const { offsets, totalHeight } = useMemo(() => {
     const offsets: number[] = [];
@@ -843,198 +898,376 @@ export default function Requests() {
                     }}
                     className="bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 group overflow-hidden transition-colors"
                   >
-                    <div className="px-6 py-4 flex items-center justify-between gap-4">
-                      <div className="flex items-center justify-center w-[30px] shrink-0" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(request.id)}
-                          onChange={() => handleSelectRow(request.id)}
-                          className="w-4 h-4 rounded text-primary-900 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-primary-900 cursor-pointer"
-                        />
-                      </div>
-                      <div className="flex-1 grid grid-cols-2 md:grid-cols-[100px_1.1fr_1.1fr_110px_140px_180px] gap-4 items-center">
-                        <div className="flex flex-col min-w-0">
-                          <Link 
-                            to={`/requests/${request.id}`}
-                            className="font-bold text-slate-900 dark:text-white text-sm hover:text-primary-600 transition-colors uppercase truncate"
-                          >
-                            № {request.number}
-                          </Link>
-                          <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none mt-0.5">{formatDate(request.date)}</span>
+                    {isMobile ? (
+                      <div className="p-4 flex flex-col justify-between h-full select-none gap-3">
+                        {/* Title and Top Row */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap mb-1">
+                              <Link 
+                                to={`/requests/${request.id}`}
+                                className="font-extrabold text-slate-900 dark:text-white text-sm hover:text-primary-600 transition-colors uppercase"
+                              >
+                                № {request.number}
+                              </Link>
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold">{formatDate(request.date)}</span>
+                              <span className={cn(
+                                "inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest leading-none shrink-0",
+                                statusColors[request.status] || 'bg-slate-100 text-slate-600'
+                              )}>
+                                {statusLabels[request.status] || request.status}
+                              </span>
+                            </div>
+                            <h3 className="font-bold text-slate-800 dark:text-slate-200 text-xs sm:text-sm line-clamp-2 leading-snug">{request.title || 'Без названия'}</h3>
+                          </div>
+                          
+                          <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(request.id)}
+                              onChange={() => handleSelectRow(request.id)}
+                              className="w-4 h-4 rounded text-primary-900 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-primary-900 cursor-pointer"
+                            />
+                            <button 
+                              onClick={() => toggleExpand(request.id)}
+                              className="p-1 text-slate-400 dark:text-slate-500 hover:text-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer"
+                            >
+                              {expandedId === request.id ? <ChevronUp className="w-4.5 h-4.5" /> : <ChevronDown className="w-4.5 h-4.5" />}
+                            </button>
+                          </div>
                         </div>
- 
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">{request.title || 'Без названия'}</span>
-                        </div>
- 
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[13px] font-bold text-slate-600 dark:text-slate-400 truncate leading-tight">{request.projectName}</span>
-                          <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 font-bold uppercase truncate mt-0.5">{request.budgetCode}</span>
+
+                        {/* Project / Budget details */}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-slate-400 border-t border-dashed border-slate-100 dark:border-slate-800/60 pt-2 font-medium">
+                          <span className="font-bold text-slate-705 dark:text-slate-350 truncate max-w-[150px]">{request.projectName}</span>
+                          <span className="text-slate-300 dark:text-slate-705 font-normal">•</span>
+                          <span className="font-mono text-[9px] font-black uppercase bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded text-slate-600 dark:text-slate-400">{request.budgetCode}</span>
                           {request.deliveryDate && (
-                            <span className="text-[10px] font-bold text-amber-600 dark:text-amber-500 mt-0.5 whitespace-nowrap">
-                              Поставка: {formatDate(request.deliveryDate)}
-                            </span>
-                          )}
-                        </div>
- 
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-xs font-bold text-slate-500 dark:text-slate-500 truncate">{request.authorName}</span>
-                        </div>
- 
-                        <div className="flex flex-col gap-1.5 min-w-0 justify-center">
-                          <div className="flex items-center gap-2">
-                             <span className={cn(
-                              "inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest leading-none",
-                              statusColors[request.status] || 'bg-slate-100 text-slate-600'
-                            )}>
-                              {statusLabels[request.status] || request.status}
-                            </span>
-                          </div>
-                          {(request.procurementUserName || request.workingByName) && (
-                            <Link
-                              to={`/users?search=${encodeURIComponent(request.procurementUserName || request.workingByName)}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-[10px] text-sky-600 dark:text-sky-400 font-extrabold hover:underline leading-tight"
-                              title={`Узнать контакты снабженца: ${request.procurementUserName || request.workingByName}`}
-                            >
-                              Снабжение: {request.procurementUserName || request.workingByName}
-                            </Link>
-                          )}
-                          <div className="flex items-center gap-1.5">
-                            <div 
-                              title={request.pmApproved ? `Согласовано (Согласователь): ${request.pmApproverName}` : 'Ожидает Согласователя'}
-                              className={cn(
-                                "w-5 h-5 rounded-md flex items-center justify-center border transition-all",
-                                request.pmApproved 
-                                  ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
-                                  : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
-                              )}
-                            >
-                              <UserCheck className="w-3 h-3" />
-                            </div>
-                            <div 
-                              title={(request.adminApproved || request.finalApproved) ? `Согласовано (Админ): ${request.adminApproverName || request.finalApproverName}` : 'Ожидает Админа'}
-                              className={cn(
-                                "w-5 h-5 rounded-md flex items-center justify-center border transition-all",
-                                (request.adminApproved || request.finalApproved) 
-                                  ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
-                                  : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
-                              )}
-                            >
-                              <ShieldCheck className="w-3 h-3" />
-                            </div>
-                          </div>
-                        </div>
- 
-                        {/* Explicit actions column */}
-                        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                          {request.status === 'pending' && (
                             <>
-                              {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && !request.pmApproved && (
-                                <button 
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleQuickStatus(request, 'approve_pm');
-                                  }}
-                                  className="w-7 h-7 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
-                                  title="Согласовать (Этап 1)"
-                                >
-                                  <Check className="w-4 h-4" />
-                                </button>
-                              )}
-                              {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && !(request.adminApproved || request.finalApproved) && (
-                                <button 
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleQuickStatus(request, 'approve_admin');
-                                  }}
-                                  className="w-7 h-7 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
-                                  title="Согласовать (Этап 2)"
-                                >
-                                  <Check className="w-4 h-4" />
-                                </button>
-                              )}
-                              {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && (
-                                <button 
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleQuickStatus(request, 'rejected');
-                                  }}
-                                  className="w-7 h-7 bg-red-500 hover:bg-red-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
-                                  title="Отклонить"
-                                >
-                                  <X className="w-4 h-4" />
-                                </button>
-                              )}
+                              <span className="text-slate-300 dark:text-slate-750 font-normal">•</span>
+                              <span className="text-amber-600 dark:text-amber-500 font-bold whitespace-nowrap">
+                                Дост: {formatDate(request.deliveryDate)}
+                              </span>
                             </>
                           )}
-                          {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'approved' && (
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenProcurement(request);
-                              }}
-                              className="px-2 py-1 bg-sky-500 hover:bg-sky-600 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
-                              title="Передать в работу снабжения"
+                        </div>
+
+                        {/* Approver indicators and call-to-action trigger row */}
+                        <div className="flex flex-col gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/60 mt-auto" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-between text-xs text-slate-400">
+                            <span>Согласования:</span>
+                            <div className="flex items-center gap-1.5">
+                              <div 
+                                title={request.pmApproved ? `Согласовано (Согласователь): ${request.pmApproverName}` : 'Ожидает Согласователя'}
+                                className={cn(
+                                  "w-5 h-5 rounded-md flex items-center justify-center border transition-all shrink-0",
+                                  request.pmApproved 
+                                    ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
+                                    : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
+                                )}
+                              >
+                                <UserCheck className="w-3.5 h-3.5" />
+                              </div>
+                              <div 
+                                title={(request.adminApproved || request.finalApproved) ? `Согласовано (Админ): ${request.adminApproverName || request.finalApproverName}` : 'Ожидает Админа'}
+                                className={cn(
+                                  "w-5 h-5 rounded-md flex items-center justify-center border transition-all shrink-0",
+                                  (request.adminApproved || request.finalApproved) 
+                                    ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
+                                    : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
+                                )}
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                              </div>
+                              {(request.procurementUserName || request.workingByName) && (
+                                <span className="text-[9px] bg-sky-50 dark:bg-sky-950/20 text-sky-600 dark:text-sky-400 px-1.5 py-0.5 rounded font-black max-w-[100px] truncate leading-tight block">
+                                  📦 {request.procurementUserName || request.workingByName}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Primary Buttons: Открыть, Согласовать, Отклонить */}
+                          <div className="grid grid-cols-3 gap-2">
+                            <Link 
+                              to={`/requests/${request.id}`}
+                              className="px-2 py-3 bg-slate-105 hover:bg-slate-205 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-extrabold rounded-xl text-[11px] uppercase tracking-wider text-center flex items-center justify-center gap-1 transition-all active:scale-95 min-h-[44px]"
                             >
-                              <Package2 className="w-3 h-3" />
-                              <span className="hidden lg:inline">В снабжение</span>
-                              <span className="lg:hidden">Работа</span>
-                            </button>
-                          )}
-                          {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'working' && (
+                              Открыть
+                            </Link>
+
                             <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleQuickStatus(request, 'ordered');
+                              type="button"
+                              onClick={() => {
+                                if (!request.pmApproved) {
+                                  handleQuickStatus(request, 'approve_pm');
+                                } else {
+                                  handleQuickStatus(request, 'approve_admin');
+                                }
                               }}
-                              className="px-2 py-1 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
-                              title="Отметить как Заказано"
+                              disabled={request.status !== 'pending' || !(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin')}
+                              className={cn(
+                                "px-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-[11px] uppercase tracking-wider text-center flex items-center justify-center gap-1 transition-all active:scale-95 min-h-[44px]",
+                                (request.status !== 'pending' || !(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin')) && "opacity-30 cursor-not-allowed"
+                              )}
                             >
-                              <Download className="w-3 h-3 rotate-180" />
-                              <span>Заказать</span>
+                              Согласовать
                             </button>
-                          )}
-                          {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
+
                             <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenDelivery(request);
-                              }}
-                              className="px-2 py-1 bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                              title="Доставлено (Подтвердить получение и загрузить УПД)"
+                              type="button"
+                              onClick={() => handleQuickStatus(request, 'rejected')}
+                              disabled={request.status !== 'pending' || !(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin')}
+                              className={cn(
+                                "px-2 py-3 bg-red-650 hover:bg-red-750 text-white font-extrabold rounded-xl text-[11px] uppercase tracking-wider text-center flex items-center justify-center gap-1 transition-all active:scale-95 min-h-[44px]",
+                                (request.status !== 'pending' || !(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin')) && "opacity-30 cursor-not-allowed"
+                              )}
                             >
-                              <PackageCheck className="w-3.5 h-3.5" />
-                              <span>Доставлено</span>
+                              Отклонить
                             </button>
-                          )}
-                          {canDeleteRequest(request) && (
-                            <button 
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleOpenDelete(request);
-                              }}
-                              className="p-1 px-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 font-bold rounded-lg transition-all active:scale-95 cursor-pointer text-center flex items-center justify-center shrink-0"
-                              title="Удалить заявку"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {request.status !== 'pending' && request.status !== 'approved' && request.status !== 'working' && request.status !== 'ordered' && !canDeleteRequest(request) && (
-                            <span className="text-[10px] text-slate-400 dark:text-slate-500 font-black uppercase tracking-wider italic">Нет действий</span>
+                          </div>
+
+                          {/* Secondary specific statuses: Снабжение, Заказать, УПД... */}
+                          {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || canDeleteRequest(request)) && (
+                            <div className="flex gap-2 items-center justify-end mt-1">
+                              {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'approved' && (
+                                <button 
+                                  onClick={() => handleOpenProcurement(request)}
+                                  className="px-3 py-2 bg-sky-505 hover:bg-sky-605 text-white font-black text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 cursor-pointer transition-all active:scale-95 min-h-[38px] flex-1 justify-center"
+                                >
+                                  <Package2 className="w-3.5 h-3.5" />
+                                  <span>Снабжение</span>
+                                </button>
+                              )}
+
+                              {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'working' && (
+                                <button 
+                                  onClick={() => handleQuickStatus(request, 'ordered')}
+                                  className="px-3 py-2 bg-indigo-505 hover:bg-indigo-605 text-white font-black text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 cursor-pointer transition-all active:scale-95 min-h-[38px] flex-1 justify-center"
+                                >
+                                  <Download className="w-3.5 h-3.5 rotate-180" />
+                                  <span>Заказать</span>
+                                </button>
+                              )}
+
+                              {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
+                                <button 
+                                  onClick={() => handleOpenDelivery(request)}
+                                  className="px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white font-black text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 cursor-pointer transition-all active:scale-95 whitespace-nowrap min-h-[38px] flex-1 justify-center"
+                                  title="Подтвердить получение и загрузить УПД"
+                                >
+                                  <PackageCheck className="w-4 h-4" />
+                                  <span>Загрузить УПД</span>
+                                </button>
+                              )}
+
+                              {canDeleteRequest(request) && (
+                                <button 
+                                  onClick={() => handleOpenDelete(request)}
+                                  className="p-2 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-900/40 text-red-650 dark:text-red-400 font-bold rounded-lg transition-all active:scale-95 cursor-pointer flex items-center justify-center shrink-0 min-h-[38px] w-10 text-center"
+                                  title="Удалить заявку"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
- 
-                      <div className="flex items-center justify-end w-[45px]">
-                        <button 
-                          onClick={() => toggleExpand(request.id)}
-                          className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg transition-all shrink-0 cursor-pointer"
-                        >
-                          {expandedId === request.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </button>
+                    ) : (
+                      <div className="px-6 py-4 flex items-center justify-between gap-4">
+                        <div className="flex items-center justify-center w-[30px] shrink-0" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(request.id)}
+                            onChange={() => handleSelectRow(request.id)}
+                            className="w-4 h-4 rounded text-primary-900 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 focus:ring-primary-900 cursor-pointer"
+                          />
+                        </div>
+                        <div className="flex-1 grid grid-cols-2 md:grid-cols-[100px_1.1fr_1.1fr_110px_140px_180px] gap-4 items-center">
+                          <div className="flex flex-col min-w-0">
+                            <Link 
+                              to={`/requests/${request.id}`}
+                              className="font-bold text-slate-900 dark:text-white text-sm hover:text-primary-600 transition-colors uppercase truncate"
+                            >
+                              № {request.number}
+                            </Link>
+                            <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none mt-0.5">{formatDate(request.date)}</span>
+                          </div>
+
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate leading-tight">{request.title || 'Без названия'}</span>
+                          </div>
+
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[13px] font-bold text-slate-600 dark:text-slate-400 truncate leading-tight">{request.projectName}</span>
+                            <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 font-bold uppercase truncate mt-0.5">{request.budgetCode}</span>
+                            {request.deliveryDate && (
+                              <span className="text-[10px] font-bold text-amber-600 dark:text-amber-500 mt-0.5 whitespace-nowrap">
+                                Поставка: {formatDate(request.deliveryDate)}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-bold text-slate-500 dark:text-slate-500 truncate">{request.authorName}</span>
+                          </div>
+
+                          <div className="flex flex-col gap-1.5 min-w-0 justify-center">
+                            <div className="flex items-center gap-2">
+                               <span className={cn(
+                                 "inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest leading-none",
+                                 statusColors[request.status] || 'bg-slate-100 text-slate-600'
+                               )}>
+                                 {statusLabels[request.status] || request.status}
+                               </span>
+                            </div>
+                            {(request.procurementUserName || request.workingByName) && (
+                              <Link
+                                to={`/users?search=${encodeURIComponent(request.procurementUserName || request.workingByName)}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-[10px] text-sky-600 dark:text-sky-400 font-extrabold hover:underline leading-tight"
+                                title={`Узнать контакты снабженца: ${request.procurementUserName || request.workingByName}`}
+                              >
+                                Снабжение: {request.procurementUserName || request.workingByName}
+                              </Link>
+                            )}
+                            <div className="flex items-center gap-1.5">
+                              <div 
+                                title={request.pmApproved ? `Согласовано (Согласователь): ${request.pmApproverName}` : 'Ожидает Согласователя'}
+                                className={cn(
+                                  "w-5 h-5 rounded-md flex items-center justify-center border transition-all",
+                                  request.pmApproved 
+                                    ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
+                                    : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
+                                )}
+                              >
+                                <UserCheck className="w-3 h-3" />
+                              </div>
+                              <div 
+                                title={(request.adminApproved || request.finalApproved) ? `Согласовано (Админ): ${request.adminApproverName || request.finalApproverName}` : 'Ожидает Админа'}
+                                className={cn(
+                                  "w-5 h-5 rounded-md flex items-center justify-center border transition-all",
+                                  (request.adminApproved || request.finalApproved) 
+                                    ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm" 
+                                    : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700 text-slate-300 dark:text-slate-600"
+                                )}
+                              >
+                                <ShieldCheck className="w-3 h-3" />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Explicit actions column */}
+                          <div className="flex items-center gap-1.5 flex-wrap min-w-0 font-bold">
+                            {request.status === 'pending' && (
+                              <>
+                                {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && !request.pmApproved && (
+                                  <button 
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleQuickStatus(request, 'approve_pm');
+                                    }}
+                                    className="w-7 h-7 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
+                                    title="Согласовать (Этап 1)"
+                                  >
+                                    <Check className="w-4 h-4" />
+                                  </button>
+                                )}
+                                {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && !(request.adminApproved || request.finalApproved) && (
+                                  <button 
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleQuickStatus(request, 'approve_admin');
+                                    }}
+                                    className="w-7 h-7 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
+                                    title="Согласовать (Этап 2)"
+                                  >
+                                    <Check className="w-4 h-4" />
+                                  </button>
+                                )}
+                                {(profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                                  <button 
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleQuickStatus(request, 'rejected');
+                                    }}
+                                    className="w-7 h-7 bg-red-500 hover:bg-red-600 text-white rounded-lg shadow-sm transition-all flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
+                                    title="Отклонить"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'approved' && (
+                              <button 
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenProcurement(request);
+                                }}
+                                className="px-2 py-1 bg-sky-500 hover:bg-sky-600 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
+                                title="Передать в работу снабжения"
+                              >
+                                <Package2 className="w-3 h-3" />
+                                <span className="hidden lg:inline">В снабжение</span>
+                                <span className="lg:hidden">Работа</span>
+                              </button>
+                            )}
+                            {(profile?.role === 'admin' || profile?.role === 'super_admin') && request.status === 'working' && (
+                              <button 
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleQuickStatus(request, 'ordered');
+                                }}
+                                className="px-2 py-1 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm transition-all flex items-center gap-1 active:scale-95 cursor-pointer"
+                                title="Отметить как Заказано"
+                              >
+                                <Download className="w-3 h-3 rotate-180" />
+                                <span>Заказать</span>
+                              </button>
+                            )}
+                            {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
+                              <button 
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenDelivery(request);
+                                }}
+                                className="px-2 py-1 bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                                title="Доставлено (Подтвердить получение и загрузить УПД)"
+                              >
+                                <PackageCheck className="w-3.5 h-3.5" />
+                                <span>Доставлено</span>
+                              </button>
+                            )}
+                            {canDeleteRequest(request) && (
+                              <button 
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenDelete(request);
+                                }}
+                                className="p-1 px-1.5 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-900/40 text-red-650 dark:text-red-400 font-bold rounded-lg transition-all active:scale-95 cursor-pointer text-center flex items-center justify-center shrink-0"
+                                title="Удалить заявку"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {request.status !== 'pending' && request.status !== 'approved' && request.status !== 'working' && request.status !== 'ordered' && !canDeleteRequest(request) && (
+                              <span className="text-[10px] text-slate-400 dark:text-slate-500 font-black uppercase tracking-wider italic">Нет действий</span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-end w-[45px]">
+                          <button 
+                            onClick={() => toggleExpand(request.id)}
+                            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 rounded-lg transition-all shrink-0 cursor-pointer"
+                          >
+                            {expandedId === request.id ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
  
                     <AnimatePresence>
                       {expandedId === request.id && (

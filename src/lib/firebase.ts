@@ -9,6 +9,22 @@ const app = initializeApp(firebaseConfig);
 // Silence benign Firestore console logs and clock skew warnings
 setLogLevel('error');
 
+const originalWarn = console.warn;
+console.warn = function (...args) {
+  if (args.some(arg => typeof arg === 'string' && arg.includes('Detected an update time that is in the future'))) {
+    return;
+  }
+  originalWarn.apply(console, args);
+};
+
+const originalError = console.error;
+console.error = function (...args) {
+  if (args.some(arg => typeof arg === 'string' && arg.includes('Detected an update time that is in the future'))) {
+    return;
+  }
+  originalError.apply(console, args);
+};
+
 let dbInstance;
 try {
   dbInstance = initializeFirestore(app, {

@@ -69,7 +69,12 @@ export default function Projects() {
     
     // Fetch budget codes for this project
     try {
-      const q = query(collection(db, 'budget_codes'), where('projectId', '==', project.id));
+      if (!profile) return;
+      const q = query(
+        collection(db, 'budget_codes'), 
+        where('companyId', '==', profile.companyId),
+        where('projectId', '==', project.id)
+      );
       const snap = await getDocs(q);
       const codes = snap.docs.map(d => ({ code: d.get('code'), name: d.get('name') }));
       setDeletingProjectCodes(codes);
@@ -85,7 +90,12 @@ export default function Projects() {
     
     try {
       // 1. Delete all budget codes of this project
-      const q = query(collection(db, 'budget_codes'), where('projectId', '==', projectToDelete.id));
+      if (!profile) return;
+      const q = query(
+        collection(db, 'budget_codes'), 
+        where('companyId', '==', profile.companyId),
+        where('projectId', '==', projectToDelete.id)
+      );
       const snap = await getDocs(q);
       const batch = writeBatch(db);
       snap.docs.forEach(d => {
@@ -180,7 +190,12 @@ export default function Projects() {
     setIsEditing(true);
     
     // Fetch current codes for this project
-    const q = query(collection(db, 'budget_codes'), where('projectId', '==', project.id));
+    if (!profile) return;
+    const q = query(
+      collection(db, 'budget_codes'), 
+      where('companyId', '==', profile.companyId),
+      where('projectId', '==', project.id)
+    );
     const snap = await getDocs(q);
     setSelectedPredefinedCodes(snap.docs.map(d => ({ code: d.get('code'), name: d.get('name') })));
   };
@@ -203,7 +218,12 @@ export default function Projects() {
         });
 
         // Sync codes
-        const q = query(collection(db, 'budget_codes'), where('projectId', '==', selectedProject.id));
+        if (!profile) return;
+        const q = query(
+          collection(db, 'budget_codes'), 
+          where('companyId', '==', profile.companyId),
+          where('projectId', '==', selectedProject.id)
+        );
         const snap = await getDocs(q);
         const batch = writeBatch(db);
         snap.docs.forEach(d => batch.delete(d.ref));

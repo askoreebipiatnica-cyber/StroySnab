@@ -220,7 +220,11 @@ export default function Diagnostics() {
       addLog(`Временный Объект записан с ID: ${docRef.id}`, iteration, 'projects');
 
       // Step 2: Validate Firestore write integrity
-      const snap = await getDocs(query(collection(db, 'projects'), where('name', '==', uniqueProjectName)));
+      const snap = await getDocs(query(
+        collection(db, 'projects'), 
+        where('companyId', '==', profile.companyId),
+        where('name', '==', uniqueProjectName)
+      ));
       if (snap.empty) {
         throw new Error('Валидация записи провалена: Объект не найден в базе данных!');
       }
@@ -277,7 +281,11 @@ export default function Diagnostics() {
       });
 
       // Read back to certify state flow correctness
-      const snap = await getDocs(query(collection(db, 'requests'), where('number', '==', requestMock.number)));
+      const snap = await getDocs(query(
+        collection(db, 'requests'), 
+        where('companyId', '==', profile.companyId),
+        where('number', '==', requestMock.number)
+      ));
       if (snap.empty) {
         throw new Error('Валидация статусного графа провалена: Запись не найдена!');
       }

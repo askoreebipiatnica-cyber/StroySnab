@@ -137,6 +137,15 @@ export default function RequestForm() {
   // Table Data
   const [data, setData] = useState<TableItem[]>([]);
 
+  // Mobile viewport detection
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
   // Print-related States
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
@@ -1235,32 +1244,166 @@ export default function RequestForm() {
 
       {/* Main Table Grid */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-none overflow-hidden min-h-[400px] transition-all" onPaste={handlePaste}>
-        <div className="overflow-x-auto custom-scrollbar min-h-[420px] pb-32">
-          <table className="w-full border-collapse">
-            <thead className="bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-800">
-              {table.getHeaderGroups().map(headerGroup => (
-                <tr key={headerGroup.id}>
-                  {headerGroup.headers.map(header => (
-                    <th key={header.id} className="px-4 py-4 text-left text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest" style={{ width: header.getSize() }}>
-                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                    </th>
-                  ))}
-                </tr>
-              ))}
-            </thead>
-            <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
-              {table.getRowModel().rows.map(row => (
-                <tr key={row.id} className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors relative hover:z-10">
-                  {row.getVisibleCells().map(cell => (
-                    <td key={cell.id} className="px-3 py-3 align-top">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {isMobile ? (
+          <div className="p-4 space-y-4 min-h-[420px] pb-32">
+            {data.map((item, rowIndex) => (
+              <div 
+                key={item.id || rowIndex} 
+                className="p-4 rounded-2xl border border-slate-150 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 shadow-sm"
+              >
+                <div className="flex items-center justify-between border-b border-dashed border-slate-100 dark:border-slate-800 pb-2">
+                  <span className="text-xs font-mono font-bold text-slate-400">Позиция #{rowIndex + 1}</span>
+                  {canEdit && (
+                    <div className="flex items-center gap-2">
+                      <button 
+                        type="button" 
+                        onClick={() => copyRow(rowIndex)} 
+                        className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg hover:bg-slate-50 dark:hover:bg-slate-855 min-h-[40px] flex items-center justify-center shrink-0 cursor-pointer"
+                        title="Копировать строку"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                      {data.length > 1 && (
+                        <button 
+                          type="button" 
+                          onClick={() => removeRow(rowIndex)} 
+                          className="p-2 text-red-500 hover:text-red-655 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/20 min-h-[40px] flex items-center justify-center shrink-0 cursor-pointer"
+                          title="Удалить строку"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Наименование */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Наименование</label>
+                  <MaterialAutocompleteCell
+                    value={item.materialName}
+                    rowIndex={rowIndex}
+                    canEdit={canEdit}
+                    budgetCodes={budgetCodes}
+                    projectId={projectId}
+                    projects={projects}
+                    onValueChange={updateCellValue}
+                    setBudgetCodeId={setBudgetCodeId}
+                    setBudgetCode={setBudgetCode}
+                  />
+                </div>
+
+                {/* Количество и Единица в два столбца */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Количество</label>
+                    <input 
+                      type="number"
+                      min="0.001"
+                      step="any"
+                      value={item.quantity} 
+                      onChange={e => updateCellValue(rowIndex, 'quantity', parseFloat(e.target.value) || 0)}
+                      disabled={!canEdit}
+                      className={cn(
+                        "w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border focus:border-primary-900 dark:focus:border-primary-600 focus:ring-2 focus:ring-primary-950/10 rounded-xl px-3 py-2.5 outline-none font-bold text-sm",
+                        item.quantity <= 0 ? "border-red-200" : "border-slate-205 dark:border-slate-800"
+                      )}
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Единица</label>
+                    <div className="relative">
+                      <select 
+                        value={item.unit} 
+                        onChange={e => updateCellValue(rowIndex, 'unit', e.target.value)}
+                        disabled={!canEdit}
+                        className={cn(
+                          "w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border focus:border-primary-900 focus:ring-2 focus:ring-primary-950/10 rounded-xl px-3 py-2.5 outline-none font-bold text-sm cursor-pointer",
+                          !item.unit ? "border-red-200" : "border-slate-205 dark:border-slate-800"
+                        )}
+                      >
+                        <option value="шт">шт</option>
+                        <option value="поддон">поддон</option>
+                        <option value="м">м</option>
+                        <option value="м2">м2</option>
+                        <option value="м3">м3</option>
+                        <option value="кг">кг</option>
+                        <option value="т">т</option>
+                        <option value="л">л</option>
+                        <option value="пог.м">пог.м</option>
+                        <option value="упак">упак</option>
+                        <option value="рул">рул</option>
+                        <option value="компл">компл</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Поставщик */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Поставщик</label>
+                  <input 
+                    value={item.supplierName} 
+                    onChange={e => updateCellValue(rowIndex, 'supplierName', e.target.value)}
+                    disabled={!canEdit}
+                    className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-205 dark:border-slate-800 focus:border-primary-900 focus:ring-2 focus:ring-primary-950/10 rounded-xl px-3 py-2.5 outline-none font-bold text-sm"
+                    list="suppliers-list"
+                  />
+                </div>
+
+                {/* Артикул */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Артикул</label>
+                  <input 
+                    value={item.article} 
+                    onChange={e => updateCellValue(rowIndex, 'article', e.target.value)}
+                    disabled={!canEdit}
+                    className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-205 dark:border-slate-800 focus:border-primary-900 focus:ring-2 focus:ring-primary-950/10 rounded-xl px-3 py-2.5 outline-none font-bold text-sm"
+                  />
+                </div>
+
+                {/* Примечание */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Примечание</label>
+                  <input 
+                    value={item.note} 
+                    onChange={e => updateCellValue(rowIndex, 'note', e.target.value)}
+                    disabled={!canEdit}
+                    className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-205 dark:border-slate-800 focus:border-primary-900 focus:ring-2 focus:ring-primary-950/10 rounded-xl px-3 py-2.5 outline-none font-bold text-sm"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="overflow-x-auto custom-scrollbar min-h-[420px] pb-32">
+            <table className="w-full border-collapse">
+              <thead className="bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-800">
+                {table.getHeaderGroups().map(headerGroup => (
+                  <tr key={headerGroup.id}>
+                    {headerGroup.headers.map(header => (
+                      <th key={header.id} className="px-4 py-4 text-left text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest" style={{ width: header.getSize() }}>
+                        {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                      </th>
+                    ))}
+                  </tr>
+                ))}
+              </thead>
+              <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                {table.getRowModel().rows.map(row => (
+                  <tr key={row.id} className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/50 transition-colors relative hover:z-10">
+                    {row.getVisibleCells().map(cell => (
+                      <td key={cell.id} className="px-3 py-3 align-top">
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         <div className="p-4 bg-slate-50/30 dark:bg-slate-800/10 border-t border-slate-50 dark:border-slate-800">
           <button 
             onClick={addNewRow}

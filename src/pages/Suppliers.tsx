@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
-import { Plus, Trash2, Truck, Phone, Hash } from 'lucide-react';
+import { Plus, Trash2, Truck, Phone, Hash, User } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 
 export default function Suppliers() {
@@ -11,6 +11,8 @@ export default function Suppliers() {
   const [newName, setNewName] = useState('');
   const [newContacts, setNewContacts] = useState('');
   const [newInn, setNewInn] = useState('');
+  const [newManagerName, setNewManagerName] = useState('');
+  const [newManagerPhone, setNewManagerPhone] = useState('');
 
   const fetchSuppliers = async () => {
     if (!profile) return;
@@ -31,12 +33,16 @@ export default function Suppliers() {
         name: newName,
         contacts: newContacts,
         inn: newInn,
+        managerName: newManagerName,
+        managerPhone: newManagerPhone,
         companyId: profile.companyId,
         createdAt: new Date().toISOString()
       });
       setNewName('');
       setNewContacts('');
       setNewInn('');
+      setNewManagerName('');
+      setNewManagerPhone('');
       fetchSuppliers();
       toast.success('Поставщик добавлен');
     } catch (error: any) { 
@@ -53,9 +59,9 @@ export default function Suppliers() {
       </div>
 
       {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
-        <form onSubmit={handleAdd} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <form onSubmit={handleAdd} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 items-end">
           <div className="space-y-1">
-            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Название</label>
+            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Название *</label>
             <input 
               placeholder="ООО МеталлПрофиль" 
               value={newName} 
@@ -65,9 +71,27 @@ export default function Suppliers() {
             />
           </div>
           <div className="space-y-1">
-            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Контакты</label>
+            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">ФИО менеджера</label>
             <input 
-              placeholder="+7 (999) 000-00-00" 
+              placeholder="Иванов Иван Иванович" 
+              value={newManagerName} 
+              onChange={e => setNewManagerName(e.target.value)} 
+              className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-none rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all shadow-inner"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Телефон менеджера</label>
+            <input 
+              placeholder="+7 (900) 123-45-67" 
+              value={newManagerPhone} 
+              onChange={e => setNewManagerPhone(e.target.value)} 
+              className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-none rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all shadow-inner"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Контакты офиса</label>
+            <input 
+              placeholder="+7 (812) 000-00-00" 
               value={newContacts} 
               onChange={e => setNewContacts(e.target.value)} 
               className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-none rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all shadow-inner"
@@ -82,32 +106,55 @@ export default function Suppliers() {
               className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-none rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all shadow-inner"
             />
           </div>
-          <button type="submit" className="bg-primary-900 text-white font-bold py-3 rounded-xl hover:opacity-90 transition-all shadow-lg shadow-primary-900/10 active:scale-95">
-            Добавить поставщика
+          <button type="submit" className="bg-primary-900 text-white font-bold py-3 rounded-xl hover:opacity-90 transition-all shadow-lg shadow-primary-900/10 active:scale-95 cursor-pointer">
+            Добавить
           </button>
         </form>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {suppliers.map(s => (
-          <div key={s.id} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-all relative group">
-            <div className="flex items-center gap-4 mb-4">
-              <div className="w-12 h-12 bg-slate-50 dark:bg-slate-800 rounded-2xl flex items-center justify-center">
-                <Truck className="w-6 h-6 text-slate-400 dark:text-slate-600" />
+          <div key={s.id} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md transition-all relative group flex flex-col justify-between">
+            <div>
+              <div className="flex items-center gap-4 mb-4">
+                <div className="w-12 h-12 bg-slate-50 dark:bg-slate-800 rounded-2xl flex items-center justify-center">
+                  <Truck className="w-6 h-6 text-slate-400 dark:text-slate-600" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 dark:text-white leading-tight">{s.name}</h3>
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-1 font-black uppercase tracking-widest">
+                    <Hash className="w-3 h-3" /> ИНН: {s.inn || '—'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-slate-900 dark:text-white leading-tight">{s.name}</h3>
-                <p className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-1 font-black uppercase tracking-widest">
-                  <Hash className="w-3 h-3" /> ИНН: {s.inn || '—'}
-                </p>
-              </div>
+
+              {s.contacts && (
+                <div className="flex items-center gap-2 text-xs text-slate-605 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/20 px-3 py-2 rounded-xl transition-colors mb-3">
+                  <Phone className="w-3.5 h-3.5 text-slate-400 dark:text-slate-600 shrink-0" />
+                  <span>Офис: {s.contacts}</span>
+                </div>
+              )}
+
+              {/* Assigned Manager details if available */}
+              {(s.managerName || s.managerPhone) && (
+                <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
+                  <div className="text-[10px] font-black text-slate-405 dark:text-slate-500 uppercase tracking-widest">Закрепленный менеджер:</div>
+                  {s.managerName && (
+                    <div className="flex items-center gap-2 font-semibold">
+                      <User className="w-4 h-4 text-primary-900 dark:text-primary-400 shrink-0" />
+                      <span>{s.managerName}</span>
+                    </div>
+                  )}
+                  {s.managerPhone && (
+                    <div className="flex items-center gap-2">
+                      <Phone className="w-4 h-4 text-primary-400 dark:text-primary-50 shrink-0" />
+                      <span className="font-medium">{s.managerPhone}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-            {s.contacts && (
-              <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 px-3 py-2 rounded-xl transition-colors">
-                <Phone className="w-4 h-4 text-slate-400 dark:text-slate-600" />
-                {s.contacts}
-              </div>
-            )}
+
             {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
               <button 
                 onClick={async () => {
@@ -116,7 +163,7 @@ export default function Suppliers() {
                     fetchSuppliers();
                   }
                 }} 
-                className="absolute top-4 right-4 p-2 text-slate-200 hover:text-red-500 dark:hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
+                className="absolute top-4 right-4 p-2 text-slate-200 hover:text-red-500 dark:hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
