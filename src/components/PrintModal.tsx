@@ -1,6 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Printer } from 'lucide-react';
+import { X, Printer, FileText } from 'lucide-react';
+import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
 
 interface PrintModalProps {
   isOpen: boolean;
@@ -20,6 +22,7 @@ interface PrintModalProps {
   items: any[];
   companyName: string;
   createdAt?: string;
+  logs?: any[];
 }
 
 // Hand-drawn vector signature approximations
@@ -112,11 +115,63 @@ export default function PrintModal({
   authorName,
   items,
   companyName,
-  createdAt
+  createdAt,
+  logs
 }: PrintModalProps) {
+
+  const printRef = useRef<HTMLDivElement>(null);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleDownloadPDF = async () => {
+    if (!printRef.current) return;
+    setGeneratingPdf(true);
+    try {
+      const element = printRef.current;
+      
+      const canvas = await html2canvas(element, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff',
+        logging: false
+      });
+      
+      const imgData = canvas.toDataURL('image/jpeg', 0.95);
+      
+      const pdf = new jsPDF({
+        orientation: 'p',
+        unit: 'mm',
+        format: 'a4'
+      });
+      
+      const imgWidth = 210;
+      const pageHeight = 297;
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      
+      let heightLeft = imgHeight;
+      let position = 0;
+      
+      pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
+      heightLeft -= pageHeight;
+      
+      while (heightLeft >= 0) {
+        position = heightLeft - imgHeight;
+        pdf.addPage();
+        pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
+        heightLeft -= pageHeight;
+      }
+      
+      const fileName = `Zayavka_${requestNumber || 'draft'}_${new Date().toISOString().split('T')[0]}.pdf`;
+      pdf.save(fileName);
+    } catch (error) {
+      console.error('Error generating PDF:', error);
+    } finally {
+      setGeneratingPdf(false);
+    }
   };
 
   const formatDateString = (dt?: string) => {
@@ -198,6 +253,14 @@ export default function PrintModal({
             
             <div className="flex items-center gap-3">
               <button 
+                onClick={handleDownloadPDF}
+                disabled={generatingPdf}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-600 disabled:opacity-50 active:scale-95 text-xs text-white uppercase tracking-wider font-extrabold rounded-xl transition-all shadow-md cursor-pointer flex items-center gap-1.5"
+              >
+                <FileText className="w-4 h-4" />
+                <span>{generatingPdf ? 'Загрузка...' : 'Скачать PDF'}</span>
+              </button>
+              <button 
                 onClick={handlePrint}
                 className="px-5 py-2 bg-sky-500 hover:bg-sky-600 active:scale-95 text-xs text-white uppercase tracking-wider font-extrabold rounded-xl transition-all shadow-md cursor-pointer flex items-center gap-1.5"
               >
@@ -215,7 +278,7 @@ export default function PrintModal({
           </div>
 
           {/* Paper Sheet Container (Visual A4 Card on Screen, full page flow on printer) */}
-          <div className="w-full max-w-4xl bg-white text-slate-900 rounded-b-3xl shadow-2xl p-8 sm:p-12 md:p-16 printable-modal relative border-t-0 border border-slate-200/40 flex flex-col justify-between min-h-[1123px] mb-12">
+          <div ref={printRef} className="w-full max-w-4xl bg-white text-slate-900 rounded-b-3xl shadow-2xl p-8 sm:p-12 md:p-16 printable-modal relative border-t-0 border border-slate-200/40 flex flex-col justify-between min-h-[1123px] mb-12">
             
             <div>
               {/* Document Header (Logo, Company, Stamp context) */}
@@ -319,6 +382,34 @@ export default function PrintModal({
                   </tbody>
                 </table>
               </div>
+
+              {/* История согласований и изменений */}
+              {logs && logs.length > 0 && (
+                <div className="mb-8 border border-slate-250 rounded-2xl p-4 bg-slate-50/50">
+                  <h4 className="text-[10px] font-black uppercase tracking-widest text-slate-450 mb-2.5">История согласований и изменений</h4>
+                  <div className="space-y-2">
+                    {logs.map((log, idx) => (
+                      <div key={log.id || idx} className="flex justify-between items-center text-[10px] text-slate-700 border-b border-dashed border-slate-150 last:border-0 pb-2 last:pb-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-slate-950">{log.userName}</span>
+                          <span className="text-slate-300">•</span>
+                          <span className="text-slate-600 font-semibold">{log.action}</span>
+                          {log.details && (
+                            <>
+                              <span className="text-slate-300">|</span>
+                              <span className="text-slate-500 italic max-w-sm sm:max-w-lg truncate">{log.details}</span>
+                            </>
+                          )}
+                        </div>
+                        <span className="text-slate-450 font-mono text-[9px] shrink-0">
+                          {new Date(log.createdAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
             </div>
 
             {/* Approvals and Seals Blocks (Bottom of Document) */}

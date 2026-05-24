@@ -1374,6 +1374,7 @@ export default function RequestForm() {
         items={data}
         companyName={companyName}
         createdAt={createdAt || new Date().toISOString()}
+        logs={logs}
       />
 
       {id && id !== 'new' && (
