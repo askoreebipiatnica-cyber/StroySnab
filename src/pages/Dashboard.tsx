@@ -88,7 +88,14 @@ export default function Dashboard() {
     { name: 'Владивосток', lat: 43.1198, lon: 131.8869 },
   ];
 
-  const [selectedCity, setSelectedCity] = useState(CITIES[0]);
+  const [selectedCity, setSelectedCity] = useState(() => {
+    const saved = localStorage.getItem('dashboard_selected_weather_city');
+    if (saved) {
+      const matched = CITIES.find(c => c.name === saved);
+      if (matched) return matched;
+    }
+    return CITIES[0];
+  });
   const [weather, setWeather] = useState<{ temp: number; wind: number; code: number } | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
 
@@ -500,7 +507,10 @@ export default function Dashboard() {
                   value={selectedCity.name}
                   onChange={(e) => {
                     const found = CITIES.find(c => c.name === e.target.value);
-                    if (found) setSelectedCity(found);
+                    if (found) {
+                      setSelectedCity(found);
+                      localStorage.setItem('dashboard_selected_weather_city', found.name);
+                    }
                   }}
                   className="bg-slate-150 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold py-2 px-3.5 pr-8 rounded-xl appearance-none outline-none border border-transparent focus:border-slate-300 dark:focus:border-slate-750 cursor-pointer transition-all"
                 >

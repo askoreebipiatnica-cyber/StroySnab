@@ -106,6 +106,14 @@ export default function Users() {
     e.preventDefault();
     if (!profile || !newUserName || !generatedId || !generatedPassword) return;
 
+    if (newUserPersonalEmail.trim()) {
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailPattern.test(newUserPersonalEmail.trim())) {
+        toast.error('Неверный формат Email в форме добавления. Пример: employee@company.com');
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       // Use secondary firebase app to create user without signing out admin
@@ -194,6 +202,14 @@ export default function Users() {
   const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !editingUser) return;
+
+    if (editUserPersonalEmail.trim()) {
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!emailPattern.test(editUserPersonalEmail.trim())) {
+        toast.error('Неверный формат Email. Пример: employee@company.com');
+        return;
+      }
+    }
 
     setLoading(true);
     try {
