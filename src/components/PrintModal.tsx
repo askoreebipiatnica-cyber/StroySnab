@@ -23,6 +23,7 @@ interface PrintModalProps {
   companyName: string;
   createdAt?: string;
   logs?: any[];
+  triggerDownloadOnOpen?: boolean;
 }
 
 // Hand-drawn vector signature approximations
@@ -116,7 +117,8 @@ export default function PrintModal({
   items,
   companyName,
   createdAt,
-  logs
+  logs,
+  triggerDownloadOnOpen = false
 }: PrintModalProps) {
 
   const printRef = useRef<HTMLDivElement>(null);
@@ -173,6 +175,15 @@ export default function PrintModal({
       setGeneratingPdf(false);
     }
   };
+
+  useEffect(() => {
+    if (isOpen && triggerDownloadOnOpen) {
+      const timer = setTimeout(() => {
+        handleDownloadPDF();
+      }, 500);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, triggerDownloadOnOpen]);
 
   const formatDateString = (dt?: string) => {
     if (!dt) return '';

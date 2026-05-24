@@ -148,6 +148,7 @@ export default function RequestForm() {
 
   // Print-related States
   const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [pdfAutoTrigger, setPdfAutoTrigger] = useState(false);
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
   const [procurementModalOpen, setProcurementModalOpen] = useState(false);
   const [procurementUserName, setProcurementUserName] = useState('');
@@ -1129,6 +1130,16 @@ export default function RequestForm() {
               <input type="file" accept=".xlsx,.xls" onChange={handleExcelImport} className="hidden" />
             </label>
             <button 
+              onClick={() => {
+                setPdfAutoTrigger(true);
+                setPrintModalOpen(true);
+              }}
+              className="p-2 text-slate-500 dark:text-slate-400 hover:text-red-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer" 
+              title="Скачать PDF"
+            >
+              <FileText className="w-5 h-5 text-red-500 dark:text-red-400" />
+            </button>
+            <button 
               onClick={() => setPrintModalOpen(true)}
               className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer" 
               title="Печать"
@@ -1501,7 +1512,10 @@ export default function RequestForm() {
 
       <PrintModal
         isOpen={printModalOpen}
-        onClose={() => setPrintModalOpen(false)}
+        onClose={() => {
+          setPrintModalOpen(false);
+          setPdfAutoTrigger(false);
+        }}
         requestNumber={requestNumber || 'ЧЕРНОВИК'}
         title={title}
         projectName={projectName}
@@ -1518,6 +1532,7 @@ export default function RequestForm() {
         companyName={companyName}
         createdAt={createdAt || new Date().toISOString()}
         logs={logs}
+        triggerDownloadOnOpen={pdfAutoTrigger}
       />
 
       {id && id !== 'new' && (
