@@ -1492,30 +1492,30 @@ export default function Requests() {
             initial={{ y: 80, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 80, opacity: 0 }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-6 py-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col md:flex-row items-center gap-4 max-w-4xl w-[90vw] justify-between cursor-default"
+            className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md px-3 py-2 sm:px-5 sm:py-3.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col md:flex-row items-center gap-2 sm:gap-4 max-w-5xl w-[96vw] justify-between cursor-default"
           >
-            <div className="flex items-center gap-3">
-              <div className="px-3 py-1.5 bg-primary-100 dark:bg-primary-950 text-primary-900 dark:text-primary-300 rounded-lg text-xs font-black tracking-wider uppercase">
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="px-2 py-1 sm:px-2.5 sm:py-1.5 bg-primary-100 dark:bg-primary-950 text-primary-900 dark:text-primary-300 rounded-lg text-[10px] sm:text-xs font-black tracking-wider uppercase">
                 Выбрано: {selectedIds.length}
               </div>
               <button
                 onClick={() => setSelectedIds([])}
-                className="text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
+                className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer"
               >
                 Сбросить
               </button>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto py-1 max-w-full md:max-w-[75%] scrollbar-none">
+            <div className="flex flex-nowrap md:flex-wrap items-center gap-1.5 overflow-x-auto max-w-full pb-1 md:pb-0 md:justify-end w-full md:w-auto scrollbar-none">
               {/* PM Approver Action */}
               {(profile?.isApprover || profile?.role === 'super_admin') && (
                 <button
                   onClick={() => handleBulkStatusChange('approve_pm')}
-                  className="px-3 py-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-[10px] sm:text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1 shrink-0 active:scale-95 cursor-pointer"
                   title="Согласовать выбранное как Согласователь (ПМ)"
                 >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Согласовать ПМ ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'pending' && !r.pmApproved).length})</span>
+                  <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span>Согл. ПМ ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'pending' && !r.pmApproved).length})</span>
                 </button>
               )}
 
@@ -1523,11 +1523,11 @@ export default function Requests() {
               {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
                 <button
                   onClick={() => handleBulkStatusChange('approve_admin')}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] sm:text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1 shrink-0 active:scale-95 cursor-pointer"
                   title="Согласовать выбранное как Администратор"
                 >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Согласовать Админ ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'pending' && !(r.adminApproved || r.finalApproved) && !(r.pmApproved && r.pmApproverName?.split(' (')[0] === profile.fullName && profile.role !== 'super_admin')).length})</span>
+                  <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span>Согл. Админ ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'pending' && !(r.adminApproved || r.finalApproved) && !(r.pmApproved && r.pmApproverName?.split(' (')[0] === profile.fullName && profile.role !== 'super_admin')).length})</span>
                 </button>
               )}
 
@@ -1535,10 +1535,10 @@ export default function Requests() {
               {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
                 <button
                   onClick={() => handleBulkStatusChange('working')}
-                  className="px-3 py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-sky-500 hover:bg-sky-600 text-white font-bold text-[10px] sm:text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1 shrink-0 active:scale-95 cursor-pointer"
                   title="Передать выбранные APPROVED заявки в работу"
                 >
-                  <Package2 className="w-3.5 h-3.5" />
+                  <Package2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>В работу ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'approved').length})</span>
                 </button>
               )}
@@ -1547,10 +1547,10 @@ export default function Requests() {
               {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
                 <button
                   onClick={() => handleBulkStatusChange('ordered')}
-                  className="px-3 py-2 bg-indigo-500 hover:bg-indigo-600 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] sm:text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1 shrink-0 active:scale-95 cursor-pointer"
                   title="Отметить выбранные WORKING заявки как заказанные"
                 >
-                  <Download className="w-3.5 h-3.5 rotate-180" />
+                  <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 rotate-180" />
                   <span>Заказать ({requests.filter(r => selectedIds.includes(r.id) && r.status === 'working').length})</span>
                 </button>
               )}
@@ -1558,10 +1558,10 @@ export default function Requests() {
               {/* Reject Action */}
               <button
                 onClick={() => handleBulkStatusChange('rejected')}
-                className="px-3 py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 dark:border-none font-bold text-xs uppercase tracking-wider rounded-lg transition-all flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 dark:border-none font-bold text-[10px] sm:text-xs uppercase tracking-wider rounded-lg transition-all flex items-center gap-1 shrink-0 active:scale-95 cursor-pointer"
                 title="Отклонить выбранные заявки"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span>Отклонить ({requests.filter(r => selectedIds.includes(r.id) && r.status !== 'rejected' && r.status !== 'delivered').length})</span>
               </button>
 
@@ -1569,10 +1569,10 @@ export default function Requests() {
               {requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r)).length > 0 && (
                 <button
                   onClick={handleBulkDeleteClick}
-                  className="px-3 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1.5 shrink-0 active:scale-95 cursor-pointer"
+                  className="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-[10px] sm:text-xs uppercase tracking-wider rounded-lg transition-all shadow-sm flex items-center gap-1 shrink-0 active:scale-95 cursor-pointer"
                   title="Удалить выбранные заявки"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                   <span>Удалить ({requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r)).length})</span>
                 </button>
               )}

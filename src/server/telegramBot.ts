@@ -31,18 +31,21 @@ try {
 }
 
 // Initialize Admin safely
+let app: admin.app.App;
 if (!admin.apps.length) {
   try {
-    admin.initializeApp({
+    app = admin.initializeApp({
       projectId: firebaseConfig.projectId
     });
   } catch (err) {
     console.warn("Using application default admin credentials fallback:", err);
-    admin.initializeApp();
+    app = admin.initializeApp();
   }
+} else {
+  app = admin.apps[0]!;
 }
 
-const db = firebaseConfig.firestoreDatabaseId ? getFirestore(firebaseConfig.firestoreDatabaseId) : getFirestore();
+const db = firebaseConfig.firestoreDatabaseId ? getFirestore(app, firebaseConfig.firestoreDatabaseId) : getFirestore(app);
 
 // In-memory cache for notified pending requests to avoid spamming alerts
 const notifiedStore = new Set<string>();

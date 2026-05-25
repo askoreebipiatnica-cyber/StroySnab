@@ -137,7 +137,9 @@ export default function MaterialAutocompleteCell({
           placeholder="Введите материал (напр. Кирпич...)"
         />
         {canEdit && (
-          <Sparkles className="w-3.5 h-3.5 text-primary-500 dark:text-primary-400 opacity-60 hover:opacity-100 transition-opacity shrink-0 cursor-help" title="Интеллектуальный автокомплит и классификатор кодов" />
+          <span className="shrink-0 cursor-help" title="Интеллектуальный автокомплит и классификатор кодов">
+            <Sparkles className="w-3.5 h-3.5 text-primary-500 dark:text-primary-400 opacity-60 hover:opacity-100 transition-opacity" />
+          </span>
         )}
       </div>
 

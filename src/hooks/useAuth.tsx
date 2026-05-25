@@ -13,6 +13,8 @@ export interface UserProfile {
   isApprover?: boolean;
   companyId: string;
   assignedProjectIds?: string[];
+  telegramChatId?: string;
+  tgLinkCode?: string;
 }
 
 interface AuthContextType {
