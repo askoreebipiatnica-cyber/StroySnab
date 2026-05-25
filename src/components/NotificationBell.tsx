@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { collection, query, where, orderBy, onSnapshot, limit } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { Bell, BellRing, X, ExternalLink, ShieldCheck } from 'lucide-react';
 import { AppNotification, markAsRead, requestNotificationPermission, sendBrowserNotification } from '../lib/notifications';
@@ -41,6 +41,8 @@ export default function NotificationBell() {
       }
       
       setNotifications(newNotifs);
+    }, (error) => {
+      handleFirestoreError(error, OperationType.GET, 'notifications');
     });
 
     return () => unsubscribe();

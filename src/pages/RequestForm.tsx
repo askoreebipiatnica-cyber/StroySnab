@@ -17,7 +17,7 @@ import {
   orderBy,
   getCountFromServer
 } from 'firebase/firestore';
-import { db, storage } from '../lib/firebase';
+import { db, storage, handleFirestoreError, OperationType } from '../lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { useAuth } from '../hooks/useAuth';
 import { 
@@ -294,9 +294,13 @@ export default function RequestForm() {
         setProcurementUserName(reqData.procurementUserName || reqData.workingByName || '');
         
         if (reqData.projectId) {
-          getDoc(doc(db, 'projects', reqData.projectId)).then(pSnap => {
-            if (pSnap.exists()) setProjectPMId(pSnap.data().projectManagerId || '');
-          });
+          getDoc(doc(db, 'projects', reqData.projectId))
+            .then(pSnap => {
+              if (pSnap.exists()) setProjectPMId(pSnap.data().projectManagerId || '');
+            })
+            .catch(err => {
+              handleFirestoreError(err, OperationType.GET, `projects/${reqData.projectId}`);
+            });
         }
       } else {
         setError('Заявка не найдена');
@@ -306,6 +310,7 @@ export default function RequestForm() {
       console.error("Request listener error:", err);
       setError('Ошибка загрузки данных');
       setLoading(false);
+      handleFirestoreError(err, OperationType.GET, `requests/${id}`);
     });
 
     // Real-time listener for items
@@ -317,16 +322,22 @@ export default function RequestForm() {
       // A common pattern is to only update if not dirty, but we don't have a reliable dirty check easily.
       // For now, we update it and user loses unsaved changes if someone else saves.
       setData(items);
+    }, (err) => {
+      handleFirestoreError(err, OperationType.GET, `requests/${id}/items`);
     });
 
     // Real-time listener for logs
     const unsubscribeLogs = onSnapshot(query(collection(db, `requests/${id}/logs`), orderBy('createdAt', 'desc')), (logsSnap) => {
       setLogs(logsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditLog)));
+    }, (err) => {
+      handleFirestoreError(err, OperationType.GET, `requests/${id}/logs`);
     });
 
     // Real-time listener for attachments
     const unsubscribeAttachments = onSnapshot(query(collection(db, `requests/${id}/attachments`), orderBy('createdAt', 'desc')), (attSnap) => {
       setAttachments(attSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Attachment)));
+    }, (err) => {
+      handleFirestoreError(err, OperationType.GET, `requests/${id}/attachments`);
     });
 
     return () => {
@@ -344,7 +355,11 @@ export default function RequestForm() {
         collection(db, 'budget_codes'), 
         where('projectId', '==', projectId),
         where('companyId', '==', profile.companyId)
-      )).then(snap => setBudgetCodes(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))));
+      ))
+        .then(snap => setBudgetCodes(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))))
+        .catch(err => {
+          handleFirestoreError(err, OperationType.GET, 'budget_codes');
+        });
       
       const p = projects.find(pr => pr.id === projectId);
       if (p) {

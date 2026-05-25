@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { collection, query, where, getDocs, updateDoc, doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { 
   FileText, 
@@ -221,6 +221,8 @@ export default function Dashboard() {
       };
       setStats(nextStats);
       localStorage.setItem(statsCacheKey, JSON.stringify(nextStats));
+    }, (error) => {
+      handleFirestoreError(error, OperationType.GET, 'requests');
     });
 
     return () => unsubscribe();
@@ -274,6 +276,8 @@ export default function Dashboard() {
 
       setPendingRequests(userCanApprove);
       localStorage.setItem(pendingCacheKey, JSON.stringify(userCanApprove));
+    }, (error) => {
+      handleFirestoreError(error, OperationType.GET, 'requests');
     });
 
     return () => unsubscribe();

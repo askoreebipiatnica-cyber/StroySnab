@@ -12,7 +12,8 @@ import {
   updateDoc, 
   addDoc, 
   onSnapshot, 
-  deleteField 
+  deleteField,
+  setLogLevel
 } from 'firebase/firestore';
 
 // Define Interface for Request
@@ -46,6 +47,7 @@ try {
 // Initialize standard client app under name 'Backend' to safely isolate from main client environment
 const app = getApps().find(a => a.name === 'Backend') || initializeApp(firebaseConfig, 'Backend');
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+setLogLevel('error');
 
 // In-memory cache for notified pending requests to avoid spamming alerts
 const notifiedStore = new Set<string>();

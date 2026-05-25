@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { collection, query, where, getDocs, orderBy, doc, updateDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { Link } from 'react-router-dom';
 import { 
@@ -26,6 +26,47 @@ import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import DeliveryModal from '../components/DeliveryModal';
 import ProcurementModal from '../components/ProcurementModal';
+
+interface StatusBadgeProps {
+  status: string;
+  statusColors: any;
+  statusLabels: any;
+  className?: string;
+}
+
+function StatusBadge({ status, statusColors, statusLabels, className }: StatusBadgeProps) {
+  const [pulse, setPulse] = useState(false);
+  const prevStatus = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (prevStatus.current !== null && prevStatus.current !== status) {
+      setPulse(true);
+      const timer = setTimeout(() => {
+        setPulse(false);
+      }, 3000); // Длительность пульсации 3 секунды
+      return () => clearTimeout(timer);
+    }
+    prevStatus.current = status;
+  }, [status]);
+
+  return (
+    <span className="relative inline-flex items-center">
+      <span 
+        className={cn(
+          "inline-flex items-center font-black uppercase tracking-widest leading-none shrink-0 transition-all duration-300",
+          statusColors[status] || 'bg-slate-100 text-slate-600',
+          pulse && "scale-105 shadow-md ring-2 ring-primary-500 dark:ring-primary-400 animate-pulse",
+          className
+        )}
+      >
+        {statusLabels[status] || status}
+      </span>
+      {pulse && (
+        <span className="absolute -inset-1 rounded-full bg-primary-500/40 animate-ping pointer-events-none" />
+      )}
+    </span>
+  );
+}
 
 export default function Requests() {
   const { profile } = useAuth();
@@ -227,6 +268,9 @@ export default function Requests() {
         }
         setProjects(allProj);
         localStorage.setItem(projectCacheKey, JSON.stringify(allProj));
+      })
+      .catch(error => {
+        handleFirestoreError(error, OperationType.GET, 'projects');
       });
 
     // Real-time requests listener
@@ -248,6 +292,7 @@ export default function Requests() {
     }, (error) => {
       console.error("Requests listener error:", error);
       setLoading(false);
+      handleFirestoreError(error, OperationType.GET, 'requests');
     });
 
     return () => unsubscribe();
@@ -911,12 +956,12 @@ export default function Requests() {
                                 № {request.number}
                               </Link>
                               <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold">{formatDate(request.date)}</span>
-                              <span className={cn(
-                                "inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest leading-none shrink-0",
-                                statusColors[request.status] || 'bg-slate-100 text-slate-600'
-                              )}>
-                                {statusLabels[request.status] || request.status}
-                              </span>
+                              <StatusBadge
+                                status={request.status}
+                                statusColors={statusColors}
+                                statusLabels={statusLabels}
+                                className="px-1.5 py-0.5 rounded-full text-[9px] shrink-0"
+                              />
                             </div>
                             <h3 className="font-bold text-slate-800 dark:text-slate-200 text-xs sm:text-sm line-clamp-2 leading-snug">{request.title || 'Без названия'}</h3>
                           </div>
@@ -1115,12 +1160,12 @@ export default function Requests() {
 
                           <div className="flex flex-col gap-1.5 min-w-0 justify-center">
                             <div className="flex items-center gap-2">
-                               <span className={cn(
-                                 "inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest leading-none",
-                                 statusColors[request.status] || 'bg-slate-100 text-slate-600'
-                               )}>
-                                 {statusLabels[request.status] || request.status}
-                               </span>
+                              <StatusBadge
+                                status={request.status}
+                                statusColors={statusColors}
+                                statusLabels={statusLabels}
+                                className="px-2 py-0.5 rounded-full text-[9px]"
+                              />
                             </div>
                             {(request.procurementUserName || request.workingByName) && (
                               <Link
