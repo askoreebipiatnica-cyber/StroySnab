@@ -1,11 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword 
 } from 'firebase/auth';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Package, Mail, Lock, User, Building2, LogIn } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 
@@ -17,6 +17,27 @@ export default function Login() {
   const [companyName, setCompanyName] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
+  // Parse invite URL search parameters
+  const [searchParams] = useSearchParams();
+  const inviteCompanyId = searchParams.get('company');
+  const [inviteCompanyName, setInviteCompanyName] = useState('');
+
+  useEffect(() => {
+    const fetchInviteCompany = async () => {
+      if (inviteCompanyId) {
+        try {
+          const snap = await getDoc(doc(db, 'companies', inviteCompanyId));
+          if (snap.exists()) {
+            setInviteCompanyName(snap.data().name);
+          }
+        } catch (e) {
+          console.error("Error fetching corporate invite info:", e);
+        }
+      }
+    };
+    fetchInviteCompany();
+  }, [inviteCompanyId]);
 
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,7 +207,13 @@ export default function Login() {
             <Package className="w-7 h-7 text-white" />
           </div>
           <h2 className="text-2xl font-bold tracking-tight">СтройСнаб</h2>
-          <p className="text-slate-400 mt-1">Система управления снабжением</p>
+          <p className="text-slate-400 mt-1 text-xs">Система управления снабжением</p>
+          {inviteCompanyName && (
+            <div className="mt-4 px-4 py-2.5 bg-sky-500/10 border border-sky-550/20 rounded-xl text-sky-400 font-extrabold text-[10px] uppercase tracking-widest leading-normal animate-pulse">
+              🏢 ВЫ ПРИГЛАШЕНЫ В:<br/>
+              <span className="text-white font-black text-sm tracking-tight normal-case">{inviteCompanyName}</span>
+            </div>
+          )}
         </div>
 
         <div className="p-8 pb-0">

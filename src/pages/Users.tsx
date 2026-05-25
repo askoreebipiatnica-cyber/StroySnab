@@ -25,6 +25,12 @@ export default function Users() {
   const [generatedPassword, setGeneratedPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Super Admin specific state
+  const [activeTab, setActiveTab] = useState<'users' | 'companies'>('users');
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
+  const [newCompanyName, setNewCompanyName] = useState('');
+
   // Search parameters support
   const [searchParams, setSearchParams] = useSearchParams();
   const searchParamQuery = searchParams.get('search') || '';
@@ -48,63 +54,139 @@ export default function Users() {
 
   const [projectsList, setProjectsList] = useState<any[]>([]);
 
+  const fetchCompanies = async () => {
+    try {
+      const snap = await getDocs(collection(db, 'companies'));
+      const list = snap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
+      setCompanies(list);
+      if (list.length > 0 && !selectedCompanyId) {
+        setSelectedCompanyId(list[0].id);
+      }
+    } catch (e) {
+      console.error("Error fetching companies:", e);
+    }
+  };
+
+  const handleCreateCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCompanyName.trim()) return;
+    setLoading(true);
+    try {
+      const companyId = crypto.randomUUID();
+      await setDoc(doc(db, 'companies', companyId), {
+        name: newCompanyName.trim(),
+        createdAt: new Date().toISOString(),
+        settings: {
+          currency: 'RUB',
+          vat: 20
+        }
+      });
+      toast.success(`Компания "${newCompanyName}" успешно создана!`);
+      setNewCompanyName('');
+      await fetchCompanies();
+    } catch (err: any) {
+      toast.error('Ошибка создания: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const fetchUsers = async () => {
     if (!profile) return;
-    const q = query(
-      collection(db, 'users'), 
-      where('companyId', '==', profile.companyId)
-    );
-    const snap = await getDocs(q);
-    const usersList = snap.docs.map(d => ({ id: d.id, ...d.data() } as any));
-    // Sort locally by customId if available
-    usersList.sort((a, b) => (a.customId || '').localeCompare(b.customId || ''));
-    setUsers(usersList);
+    const isSuper = profile.role === 'super_admin';
+    const targetCompanyId = isSuper ? selectedCompanyId : profile.companyId;
 
-    // Fetch projects
-    const projQ = query(
-      collection(db, 'projects'),
-      where('companyId', '==', profile.companyId)
-    );
-    const projSnap = await getDocs(projQ);
-    setProjectsList(projSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+    try {
+      let q;
+      if (isSuper && !selectedCompanyId) {
+        // Load all users initially if no company is selected yet
+        q = query(collection(db, 'users'));
+      } else {
+        q = query(
+          collection(db, 'users'), 
+          where('companyId', '==', targetCompanyId)
+        );
+      }
+      const snap = await getDocs(q);
+      const usersList = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
+      usersList.sort((a, b) => (a.customId || '').localeCompare(b.customId || ''));
+      setUsers(usersList);
+
+      // Fetch projects
+      if (targetCompanyId) {
+        const projQ = query(
+          collection(db, 'projects'),
+          where('companyId', '==', targetCompanyId)
+        );
+        const projSnap = await getDocs(projQ);
+        setProjectsList(projSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+      } else {
+        setProjectsList([]);
+      }
+    } catch (e) {
+      console.error("fetchUsers error:", e);
+    }
   };
 
   useEffect(() => {
-    fetchUsers();
+    if (profile?.role === 'super_admin') {
+      fetchCompanies();
+    }
   }, [profile]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [profile, selectedCompanyId]);
+
+  useEffect(() => {
+    if (showAddModal) {
+      generateCredentials();
+    }
+  }, [showAddModal, selectedCompanyId]);
 
   const generateCredentials = async () => {
     if (!profile) return;
-    
-    // Fetch all users to find max ID without needing complex indices
-    const q = query(
-      collection(db, 'users'), 
-      where('companyId', '==', profile.companyId)
-    );
-    const snap = await getDocs(q);
-    let nextIdNum = 1;
-    
-    if (!snap.empty) {
-      const ids = snap.docs
-        .map(d => parseInt(d.data().customId))
-        .filter(id => !isNaN(id));
-      
-      if (ids.length > 0) {
-        nextIdNum = Math.max(...ids) + 1;
-      }
+    const targetCompanyId = profile.role === 'super_admin' ? selectedCompanyId : profile.companyId;
+    if (!targetCompanyId) {
+      toast.error('Пожалуйста, выберите или создайте компанию перед добавлением сотрудника');
+      return;
     }
-    const nextId = nextIdNum.toString().padStart(4, '0');
     
-    // 2. Generate 6-digit Password
-    const nextPass = Math.floor(100000 + Math.random() * 900000).toString();
-    
-    setGeneratedId(nextId);
-    setGeneratedPassword(nextPass);
+    try {
+      const q = query(
+        collection(db, 'users'), 
+        where('companyId', '==', targetCompanyId)
+      );
+      const snap = await getDocs(q);
+      let nextIdNum = 1;
+      
+      if (!snap.empty) {
+        const ids = snap.docs
+          .map(d => parseInt(d.data().customId))
+          .filter(id => !isNaN(id));
+        
+        if (ids.length > 0) {
+          nextIdNum = Math.max(...ids) + 1;
+        }
+      }
+      const nextId = nextIdNum.toString().padStart(4, '0');
+      const nextPass = Math.floor(100000 + Math.random() * 900000).toString();
+      
+      setGeneratedId(nextId);
+      setGeneratedPassword(nextPass);
+    } catch (e: any) {
+      toast.error('Ошибка генерации ID: ' + e.message);
+    }
   };
 
   const handleAddUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile || !newUserName || !generatedId || !generatedPassword) return;
+    const targetCompanyId = profile?.role === 'super_admin' ? selectedCompanyId : profile?.companyId;
+
+    if (!profile || !newUserName || !generatedId || !generatedPassword || !targetCompanyId) {
+      toast.error('Заполните обязательные поля и выберите компанию!');
+      return;
+    }
 
     if (newUserPersonalEmail.trim()) {
       const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -116,12 +198,10 @@ export default function Users() {
 
     setLoading(true);
     try {
-      // Use secondary firebase app to create user without signing out admin
       const secondaryApp = getApps().find(a => a.name === 'Secondary') || initializeApp(firebaseConfig, 'Secondary');
       const secondaryAuth = getAuth(secondaryApp);
       
-      // Use full companyId to ensure uniqueness across the entire system
-      const email = `${generatedId}@${profile.companyId}.local`;
+      const email = `${generatedId}@${targetCompanyId}.local`;
       
       // Create user in Auth
       const userCred = await createUserWithEmailAndPassword(secondaryAuth, email, generatedPassword);
@@ -136,9 +216,9 @@ export default function Users() {
         position: newUserPosition,
         role: newUserRole,
         isApprover: newUserIsApprover,
-        companyId: profile.companyId,
+        companyId: targetCompanyId,
         customId: generatedId,
-        tempPassword: generatedPassword, // Store temporarily for display
+        tempPassword: generatedPassword, 
         createdAt: new Date().toISOString(),
         assignedProjectIds: newUserAssignedProjects
       });
@@ -166,7 +246,6 @@ export default function Users() {
       console.error(error);
       if (error.code === 'auth/email-already-in-use') {
         toast.error(`ID ${generatedId} уже используется в системе. Пожалуйста, измените ID и попробуйте снова.`);
-        // Increment generatedId to help user
         const nextId = (parseInt(generatedId) + 1).toString().padStart(4, '0');
         setGeneratedId(nextId);
       } else {
@@ -252,30 +331,174 @@ export default function Users() {
     return <div className="p-10 text-center text-slate-500 font-bold uppercase tracking-widest">Доступ запрещен. Только для администраторов.</div>;
   }
 
+  const isSuperAdmin = profile?.role === 'super_admin';
+
   return (
     <div className="space-y-8 transition-colors">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Управление сотрудниками</h2>
-          <p className="text-slate-500 dark:text-slate-400 text-sm">Настройка ролей и доступов в системе.</p>
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Панель управления доступом</h2>
+          <p className="text-slate-500 dark:text-slate-400 text-sm">Настройка компаний, ролей и индивидуальных доступов сотрудников.</p>
         </div>
         <div className="flex gap-4">
           <button 
             onClick={() => {
               setShowAddModal(true);
-              generateCredentials();
             }}
             className="flex items-center gap-2 bg-primary-900 text-white px-6 py-3 rounded-2xl font-black uppercase text-xs tracking-widest shadow-lg hover:shadow-primary-900/20 transition-all active:scale-95"
           >
             <Plus className="w-5 h-5" />
-            Добавить
+            Добавить сотрудника
           </button>
-          <UsersIcon className="w-8 h-8 text-slate-400 dark:text-slate-600" />
+          <UsersIcon className="w-8 h-8 text-slate-400 dark:text-slate-600 hidden sm:block" />
         </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* Tabs navigation for Super Admin */}
+      {isSuperAdmin && (
+        <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6">
+          <button
+            onClick={() => setActiveTab('users')}
+            className={cn(
+              "pb-4 font-black uppercase text-xs tracking-widest border-b-2 transition-all relative cursor-pointer",
+              activeTab === 'users' ? "border-primary-900 text-slate-900 dark:text-white" : "border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            )}
+          >
+            📇 Список сотрудников
+          </button>
+          <button
+            onClick={() => setActiveTab('companies')}
+            className={cn(
+              "pb-4 font-black uppercase text-xs tracking-widest border-b-2 transition-all relative cursor-pointer",
+              activeTab === 'companies' ? "border-primary-900 text-slate-900 dark:text-white" : "border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+            )}
+          >
+            🏢 Компании и ссылки входа
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'companies' && isSuperAdmin && (
+        <div className="space-y-6">
+          {/* Create Company card */}
+          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm animate-in fade-in duration-200">
+            <h3 className="font-extrabold text-lg text-slate-900 dark:text-white mb-2 uppercase tracking-tight flex items-center gap-2">
+              <Building2 className="w-5 h-5 text-primary-900" />
+              Создание новой компании
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 font-medium">Каждая созданная вами компания получит изолированную среду и уникальную защищенную ссылку для входа сотрудников.</p>
+
+            <form onSubmit={handleCreateCompany} className="flex flex-col sm:flex-row gap-4">
+              <input 
+                type="text"
+                required
+                placeholder="Введите название компании (например, ООО СтройРесурс)"
+                value={newCompanyName}
+                onChange={e => setNewCompanyName(e.target.value)}
+                className="flex-1 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl px-5 py-4 outline-none focus:ring-2 focus:ring-primary-900 font-bold text-slate-900 dark:text-white shadow-inner text-sm"
+              />
+              <button
+                type="submit"
+                disabled={loading || !newCompanyName.trim()}
+                className="bg-primary-900 hover:opacity-90 disabled:opacity-50 text-white font-black px-8 py-4 rounded-2xl uppercase tracking-widest text-xs transition-all cursor-pointer active:scale-95"
+              >
+                {loading ? 'Создание...' : 'СОЗДАТЬ КОМПАНИЮ'}
+              </button>
+            </form>
+          </div>
+
+          {/* Companies List and links generator table */}
+          {companies.length === 0 ? (
+            <div className="p-10 text-center bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">
+              <p className="text-slate-500 font-bold uppercase tracking-widest text-sm">Компаний пока нет</p>
+              <p className="text-xs text-slate-400 mt-1">Добавьте первую компанию, используя форму выше.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in duration-300">
+              {companies.map((company) => {
+                const inviteUrl = `${window.location.origin}/login?company=${company.id}`;
+                return (
+                  <div key={company.id} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between group">
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 bg-primary-900/10 dark:bg-primary-900/20 text-primary-900 dark:text-primary-400 rounded-2xl flex items-center justify-center">
+                            <Building2 className="w-6 h-6" />
+                          </div>
+                          <div>
+                            <h4 className="font-extrabold text-slate-900 dark:text-white uppercase tracking-tight leading-snug">{company.name}</h4>
+                            <p className="text-[10px] text-slate-400 font-mono">ID: {company.id}</p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border dark:border-slate-850">
+                        <div className="flex items-center justify-between text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                          <span>Ссылка для быстрого входа сотрудников:</span>
+                        </div>
+                        <input 
+                          type="text" 
+                          readOnly 
+                          value={inviteUrl}
+                          className="w-full bg-transparent text-xs font-mono text-primary-900 dark:text-primary-450 border-none outline-none select-all font-bold"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold">
+                        Создана: {company.createdAt ? new Date(company.createdAt).toLocaleDateString() : '—'}
+                      </span>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(inviteUrl);
+                          toast.success(`Ссылка для входа в "${company.name}" скопирована!`);
+                        }}
+                        className="bg-primary-900 hover:bg-primary-950 text-white font-black text-[10px] uppercase tracking-widest px-4 py-2.5 rounded-xl transition-all cursor-pointer active:scale-95"
+                      >
+                        📋 СКОПИРОВАТЬ ССЫЛКУ
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'users' && (
+        <div className="space-y-6">
+          {/* Company filter dropdown for Super Admin */}
+          {isSuperAdmin && (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in duration-200">
+              <div className="space-y-1">
+                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Показать сотрудников компании:</label>
+                <select
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                  className="w-full sm:w-80 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-900 font-black text-slate-700 dark:text-slate-300 appearance-none shadow-inner cursor-pointer font-bold animate-pulse"
+                >
+                  <option value="">-- Все компании --</option>
+                  {companies.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedCompanyId && (
+                <div className="p-4 bg-sky-500/10 rounded-2xl border border-sky-500/20 text-xs text-sky-600 dark:text-sky-400 font-extrabold max-w-sm">
+                  📢 Ссылка входа для этой компании:
+                  <div className="font-mono mt-1 select-all break-all text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                    {`${window.location.origin}/login?company=${selectedCompanyId}`}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Search Bar */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="relative flex-1">
           <span className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
             <Search className="h-5 w-5 text-slate-400" />
@@ -465,6 +688,24 @@ export default function Users() {
             </div>
 
             <form onSubmit={handleAddUser} className="p-8 space-y-6">
+              {profile?.role === 'super_admin' && (
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Компания-Привязка</label>
+                  <select 
+                    value={selectedCompanyId}
+                    onChange={(e) => {
+                      setSelectedCompanyId(e.target.value);
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border-none rounded-2xl px-5 py-3.5 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all font-bold text-slate-700 dark:text-slate-300 appearance-none shadow-inner animate-pulse"
+                  >
+                    <option value="">-- Выберите компанию --</option>
+                    {companies.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="space-y-2">
                 <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">ФИО Сотрудника</label>
                 <input 
@@ -737,6 +978,8 @@ export default function Users() {
           );
         })}
       </div>
+      )}
+        </div>
       )}
     </div>
   );
