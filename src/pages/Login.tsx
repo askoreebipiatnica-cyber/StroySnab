@@ -150,9 +150,9 @@ export default function Login() {
       const userCred = await signInWithEmailAndPassword(auth, 'admin@system.local', '012656');
       const userDoc = await getDoc(doc(db, 'users', userCred.user.uid));
       if (!userDoc.exists()) {
-        const companyId = crypto.randomUUID();
+        const companyId = 'shared-stroysnab-company-id';
         await setDoc(doc(db, 'companies', companyId), {
-          name: 'Админ-Компания',
+          name: 'СтройСнаб',
           createdAt: new Date().toISOString()
         });
         await setDoc(doc(db, 'users', userCred.user.uid), {
@@ -170,9 +170,9 @@ export default function Login() {
         // If admin doesn't exist, try to create it (convenience for the user)
         try {
           const userCred = await createUserWithEmailAndPassword(auth, 'admin@system.local', '012656');
-          const companyId = crypto.randomUUID();
+          const companyId = 'shared-stroysnab-company-id';
           await setDoc(doc(db, 'companies', companyId), {
-            name: 'Админ-Компания',
+            name: 'СтройСнаб',
             createdAt: new Date().toISOString()
           });
           await setDoc(doc(db, 'users', userCred.user.uid), {
@@ -207,9 +207,9 @@ export default function Login() {
       const userCred = await signInWithEmailAndPassword(auth, 'leglaspb@gmail.com', '012656');
       const userDoc = await getDoc(doc(db, 'users', userCred.user.uid));
       if (!userDoc.exists()) {
-        const companyId = crypto.randomUUID();
+        const companyId = 'shared-stroysnab-company-id';
         await setDoc(doc(db, 'companies', companyId), {
-          name: 'Главная компания СтройСнаб',
+          name: 'СтройСнаб',
           createdAt: new Date().toISOString()
         });
         await setDoc(doc(db, 'users', userCred.user.uid), {
@@ -226,9 +226,9 @@ export default function Login() {
       if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential') {
         try {
           const userCred = await createUserWithEmailAndPassword(auth, 'leglaspb@gmail.com', '012656');
-          const companyId = crypto.randomUUID();
+          const companyId = 'shared-stroysnab-company-id';
           await setDoc(doc(db, 'companies', companyId), {
-            name: 'Главная компания СтройСнаб',
+            name: 'СтройСнаб',
             createdAt: new Date().toISOString()
           });
           await setDoc(doc(db, 'users', userCred.user.uid), {

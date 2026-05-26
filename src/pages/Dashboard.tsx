@@ -819,21 +819,21 @@ export default function Dashboard() {
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4 }}
-          className="lg:col-span-7 bg-slate-900 border border-slate-850 rounded-[2.5rem] p-4.5 sm:p-6 flex flex-col h-[650px] shadow-2xl relative overflow-hidden"
+          className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-850 rounded-[2.5rem] p-4.5 sm:p-6 flex flex-col h-[650px] shadow-2xl relative overflow-hidden"
         >
           {/* Header Mobile Status Bar mock */}
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4 select-none shrink-0">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4 mb-4 select-none shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-sky-500 to-sky-400 flex items-center justify-center text-white relative">
                 <Bot className="w-5 h-5" />
-                <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-slate-900"></span>
+                <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-white dark:border-slate-900"></span>
               </div>
               <div>
-                <h4 className="text-sm font-extrabold text-white">Бот Согласования</h4>
-                <p className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">online • симулятор связи</p>
+                <h4 className="text-sm font-extrabold text-slate-800 dark:text-white">Бот Согласования</h4>
+                <p className="text-[10px] text-emerald-600 dark:text-emerald-450 font-bold uppercase tracking-wider">online • симулятор связи</p>
               </div>
             </div>
-            <div className="text-[10px] bg-slate-800 text-slate-400 uppercase tracking-widest px-3 py-1.5 rounded-xl font-black">
+            <div className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 uppercase tracking-widest px-3 py-1.5 rounded-xl font-black">
               LIVE CONSOLE
             </div>
           </div>
@@ -847,7 +847,7 @@ export default function Dashboard() {
                   "flex flex-col max-w-[85%] rounded-2xl p-4.5 text-xs font-semibold leading-relaxed",
                   msg.sender === 'user'
                     ? "bg-sky-600 text-white ml-auto rounded-tr-sm"
-                    : "bg-slate-800/70 text-slate-250 rounded-tl-sm border border-slate-800/50"
+                    : "bg-slate-100/95 dark:bg-slate-800/70 text-slate-800 dark:text-slate-250 rounded-tl-sm border border-slate-200/60 dark:border-slate-800/50"
                 )}
               >
                 {/* Apply simple markdown style for chat text */}
@@ -862,7 +862,7 @@ export default function Dashboard() {
                     return <p key={lIdx} className={lIdx > 0 ? "mt-1.5" : ""}>{parsed}</p>;
                   })}
                 </div>
-                <span className="text-[9px] text-slate-400 dark:text-slate-500 mt-2 block self-end uppercase scale-95 font-black tracking-wider">
+                <span className="text-[9px] text-slate-500 dark:text-slate-505 mt-2 block self-end uppercase scale-95 font-black tracking-wider">
                   {msg.timestamp}
                 </span>
               </div>
@@ -870,22 +870,22 @@ export default function Dashboard() {
 
             {/* Active Pending Approvals Block directly in Simulator Feed */}
             {pendingRequests.length > 0 && (
-              <div className="animate-fade-in space-y-4 max-w-[90%] bg-slate-800/90 border border-primary-550/40 rounded-2xl p-5 shadow-lg select-none">
-                <div className="flex items-center gap-2 mb-3 border-b border-slate-700/50 pb-2.5">
+              <div className="animate-fade-in space-y-4 max-w-[90%] bg-slate-50 dark:bg-slate-800/90 border border-slate-205 dark:border-primary-550/40 rounded-2xl p-5 shadow-lg select-none">
+                <div className="flex items-center gap-2 mb-3 border-b border-slate-200 dark:border-slate-700/50 pb-2.5">
                   <div className="h-2 w-2 rounded-full bg-amber-500 animate-ping" />
-                  <span className="text-[10px] font-black tracking-wider uppercase text-amber-450">Вам доступно согласование ({pendingRequests.length})</span>
+                  <span className="text-[10px] font-black tracking-wider uppercase text-amber-700 dark:text-amber-450">Вам доступно согласование ({pendingRequests.length})</span>
                 </div>
 
                 {pendingRequests.map((req) => (
-                  <div key={req.id} className="text-xs text-slate-300 space-y-2.5 bg-slate-850/60 p-3 rounded-xl border border-slate-800">
-                    <p className="font-extrabold text-white">Заявка №{req.requestNumber || '—'}</p>
-                    <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                      <div>Участок: <span className="text-white font-medium capitalize block mt-0.5">{req.projectName || '—'}</span></div>
-                      <div>Материал: <span className="text-white font-medium capitalize block mt-0.5 text-ellipsis overflow-hidden line-clamp-1">{req.requestTitle || '—'}</span></div>
+                  <div key={req.id} className="text-xs text-slate-700 dark:text-slate-300 space-y-2.5 bg-white dark:bg-slate-850/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800">
+                    <p className="font-extrabold text-slate-900 dark:text-white">Заявка №{req.requestNumber || '—'}</p>
+                    <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">
+                      <div>Участок: <span className="text-slate-900 dark:text-white font-medium capitalize block mt-0.5">{req.projectName || '—'}</span></div>
+                      <div>Материал: <span className="text-slate-900 dark:text-white font-medium capitalize block mt-0.5 text-ellipsis overflow-hidden line-clamp-1">{req.requestTitle || '—'}</span></div>
                     </div>
                     
                     {/* Inline Buttons inside Feed */}
-                    <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+                    <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                       <button
                         onClick={() => handleSimulateApprovalAction(req.id, 'approve')}
                         className="bg-emerald-600 hover:bg-emerald-700 hover:shadow-lg hover:shadow-emerald-900/15 text-white py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95 text-center"
@@ -894,7 +894,7 @@ export default function Dashboard() {
                       </button>
                       <button
                         onClick={() => handleSimulateApprovalAction(req.id, 'reject')}
-                        className="bg-slate-700 hover:bg-red-900 hover:text-white text-slate-300 py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95 text-center"
+                        className="bg-slate-100 dark:bg-slate-700 hover:bg-red-50 dark:hover:bg-red-900/40 text-slate-700 dark:text-slate-300 hover:text-red-700 dark:hover:text-white py-2.5 px-3 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95 text-center border border-slate-200 dark:border-slate-700"
                       >
                         ❌ Отклонить
                       </button>
@@ -906,10 +906,10 @@ export default function Dashboard() {
 
             {/* Simulated Typing State bubble */}
             {isTyping && (
-              <div className="bg-slate-800/70 text-slate-400 rounded-2xl rounded-tl-sm p-4 w-[80px] flex items-center justify-center gap-1.5 border border-slate-800/50 shrink-0">
-                <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+              <div className="bg-slate-100/80 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 rounded-2xl rounded-tl-sm p-4 w-[80px] flex items-center justify-center gap-1.5 border border-slate-200 dark:border-slate-800/50 shrink-0">
+                <span className="w-1.5 h-1.5 bg-slate-500 dark:bg-slate-450 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                <span className="w-1.5 h-1.5 bg-slate-500 dark:bg-slate-450 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                <span className="w-1.5 h-1.5 bg-slate-500 dark:bg-slate-450 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
               </div>
             )}
 
@@ -917,13 +917,13 @@ export default function Dashboard() {
           </div>
 
           {/* Smartphone Chat Input mock Footer */}
-          <form onSubmit={handleSendMessage} className="flex gap-2.5 items-center bg-slate-850 border border-slate-800 p-2 rounded-2xl shrink-0">
+          <form onSubmit={handleSendMessage} className="flex gap-2.5 items-center bg-slate-50 dark:bg-slate-850 border border-slate-200 dark:border-slate-800 p-2 rounded-2xl shrink-0">
             <input
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder="Введите команду /link или сообщение..."
-              className="flex-1 bg-transparent text-xs text-white outline-none px-3 py-1.5 placeholder-slate-500 font-semibold"
+              className="flex-1 bg-transparent text-xs text-slate-800 dark:text-white outline-none px-3 py-1.5 placeholder-slate-400 dark:placeholder-slate-500 font-semibold"
             />
             <button
               type="submit"
@@ -932,7 +932,7 @@ export default function Dashboard() {
                 "p-2.5 rounded-xl transition-all cursor-pointer",
                 inputText.trim() 
                   ? "bg-sky-500 text-white hover:scale-105 hover:bg-sky-600" 
-                  : "bg-slate-800 text-slate-600 cursor-not-allowed"
+                  : "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed"
               )}
             >
               <Send className="w-4 h-4" />

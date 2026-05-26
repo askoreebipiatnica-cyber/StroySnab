@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, onSnapshot, collection, updateDoc } from 'firebase/firestore';
+import { doc, onSnapshot, collection, updateDoc, getDoc, setDoc, getDocs } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 export type UserRole = 'admin' | 'employee' | 'super_admin';
@@ -34,6 +34,38 @@ const AuthContext = createContext<AuthContextType>({
   setSelectedCompanyId: () => {},
   companies: []
 });
+
+let hasMigrated = false;
+
+const migrateLegacyResourcesToSharedCompany = async () => {
+  if (hasMigrated) return;
+  hasMigrated = true;
+  const collectionsToMigrate = [
+    'projects',
+    'requests',
+    'suppliers',
+    'contractors',
+    'budget_codes',
+    'internal_companies'
+  ];
+
+  try {
+    console.log("Starting legacy resource migration to 'shared-stroysnab-company-id'...");
+    for (const colName of collectionsToMigrate) {
+      const snap = await getDocs(collection(db, colName));
+      for (const docSnap of snap.docs) {
+        const d = docSnap.data();
+        if (d.companyId && d.companyId !== 'shared-stroysnab-company-id') {
+          await updateDoc(docSnap.ref, { companyId: 'shared-stroysnab-company-id' });
+          console.log(`Migrated doc ${colName}/${docSnap.id} to shared company ID`);
+        }
+      }
+    }
+    console.log("Finished legacy resource migration successfully.");
+  } catch (err) {
+    console.error("Migration of legacy resources failed:", err);
+  }
+};
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<FirebaseUser | null>(null);
@@ -95,7 +127,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (docSnap.exists()) {
             const data = docSnap.data();
             let role = data.role as UserRole;
-            
+            let companyId = 'shared-stroysnab-company-id';
+
+            if (data.companyId !== 'shared-stroysnab-company-id') {
+              updateDoc(doc(db, 'users', firebaseUser.uid), { companyId: 'shared-stroysnab-company-id' })
+                .then(() => console.log('Successfully aligned companyId to shared-stroysnab-company-id in Firestore!'))
+                .catch(err => console.error('Error auto-healing companyId:', err));
+            }
+
+            // Sync/Verify the existence of the shared company
+            migrateLegacyResourcesToSharedCompany();
+            const compRef = doc(db, 'companies', 'shared-stroysnab-company-id');
+            getDoc(compRef).then((compSnap) => {
+              if (!compSnap.exists()) {
+                setDoc(compRef, {
+                  name: 'СтройСнаб',
+                  createdAt: new Date().toISOString(),
+                  settings: {
+                    currency: 'RUB',
+                    vat: 20
+                  }
+                }).then(() => console.log('Created shared company Stroysnab!'))
+                  .catch(err => console.error('Error creating shared company:', err));
+              }
+            });
+
             // Special handling for Super Admin
             if (firebaseUser.email === 'leglaspb@gmail.com') {
               role = 'super_admin';
@@ -106,7 +162,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
             }
 
-            setProfile({ uid: firebaseUser.uid, ...data, role } as UserProfile);
+            // Special handling for Admin (labeled to user as "Сотрудники", but role is 'admin' or 'employee' depending on synchronization)
+            if (firebaseUser.email === 'admin@system.local') {
+              role = 'admin';
+              if (data.role !== 'admin') {
+                updateDoc(doc(db, 'users', firebaseUser.uid), { role: 'admin' })
+                  .then(() => console.log('Successfully self-healed role to admin in Firestore!'))
+                  .catch(err => console.error('Error auto-healing role:', err));
+              }
+            }
+
+            setProfile({ uid: firebaseUser.uid, ...data, role, companyId } as UserProfile);
             setLoading(false);
           } else {
             console.warn("Profile document does not exist for UID:", firebaseUser.uid);
