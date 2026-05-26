@@ -150,6 +150,9 @@ export default function Layout() {
                   onChange={(e) => setSelectedCompanyId(e.target.value)}
                   className="bg-transparent text-slate-900 dark:text-white text-xs font-bold leading-none focus:outline-none focus:ring-0 cursor-pointer border-0 p-0 pr-6"
                 >
+                  <option value="" className="bg-white dark:bg-slate-900 font-bold">
+                    Все компании
+                  </option>
                   {companies.map((c) => (
                     <option key={c.id} value={c.id} className="bg-white dark:bg-slate-900">
                       {c.name}

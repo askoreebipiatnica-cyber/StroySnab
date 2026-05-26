@@ -55,15 +55,22 @@ export default function Analytics() {
     
     const fetchData = async () => {
       setLoading(true);
+      const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
       const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       try {
         // 1. Fetch completed (delivered) requests
-        const q = query(
-          collection(db, 'requests'),
-          where('companyId', '==', targetCompId),
-          where('status', '==', 'delivered'),
-          orderBy('deliveredAt', 'desc')
-        );
+        const q = isSuperWithAll
+          ? query(
+              collection(db, 'requests'),
+              where('status', '==', 'delivered'),
+              orderBy('deliveredAt', 'desc')
+            )
+          : query(
+              collection(db, 'requests'),
+              where('companyId', '==', targetCompId),
+              where('status', '==', 'delivered'),
+              orderBy('deliveredAt', 'desc')
+            );
         const snap = await getDocs(q);
         let requests = snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[];
         if (profile.role === 'employee') {
@@ -96,7 +103,11 @@ export default function Analytics() {
         setAllUpds(upds);
 
         // 3. Fetch projects for filters
-        const projSnap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', targetCompId)));
+        const projSnap = await getDocs(
+          isSuperWithAll
+            ? query(collection(db, 'projects'))
+            : query(collection(db, 'projects'), where('companyId', '==', targetCompId))
+        );
         let projData = projSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         if (profile.role === 'employee') {
           const allowedIds = profile.assignedProjectIds || [];

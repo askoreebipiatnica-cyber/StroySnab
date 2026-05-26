@@ -199,9 +199,10 @@ export default function Requests() {
   useEffect(() => {
     if (!profile) return;
     
+    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    const projectCacheKey = `projects_${targetCompId}_${profile.role}`;
-    const requestsCacheKey = `requests_${targetCompId}_${profile.role}`;
+    const projectCacheKey = `projects_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
+    const requestsCacheKey = `requests_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
 
     // Load projects from cache if exists
     const cachedProjects = localStorage.getItem(projectCacheKey);
@@ -230,11 +231,13 @@ export default function Requests() {
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
-        const draftsQuery = query(
-          collection(db, 'requests'),
-          where('companyId', '==', targetCompId),
-          where('status', '==', 'draft')
-        );
+        const draftsQuery = isSuperWithAll
+          ? query(collection(db, 'requests'), where('status', '==', 'draft'))
+          : query(
+              collection(db, 'requests'),
+              where('companyId', '==', targetCompId),
+              where('status', '==', 'draft')
+            );
 
         const snapshot = await getDocs(draftsQuery);
         const oldDrafts = snapshot.docs.filter(docSnap => {
@@ -260,7 +263,10 @@ export default function Requests() {
     cleanOldDrafts();
 
     // Fetch projects
-    getDocs(query(collection(db, 'projects'), where('companyId', '==', targetCompId)))
+    const projQ = isSuperWithAll
+      ? query(collection(db, 'projects'))
+      : query(collection(db, 'projects'), where('companyId', '==', targetCompId));
+    getDocs(projQ)
       .then(projSnap => {
         let allProj = projSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         if (profile.role === 'employee') {
@@ -275,11 +281,13 @@ export default function Requests() {
       });
 
     // Real-time requests listener
-    const q = query(
-      collection(db, 'requests'),
-      where('companyId', '==', targetCompId),
-      orderBy('createdAt', 'desc')
-    );
+    const q = isSuperWithAll
+      ? query(collection(db, 'requests'), orderBy('createdAt', 'desc'))
+      : query(
+          collection(db, 'requests'),
+          where('companyId', '==', targetCompId),
+          orderBy('createdAt', 'desc')
+        );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       let rawRequests = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));

@@ -73,10 +73,9 @@ export default function Projects() {
     // Fetch budget codes for this project
     try {
       if (!profile) return;
-      const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       const q = query(
         collection(db, 'budget_codes'), 
-        where('companyId', '==', targetCompId),
+        where('companyId', '==', project.companyId),
         where('projectId', '==', project.id)
       );
       const snap = await getDocs(q);
@@ -95,10 +94,9 @@ export default function Projects() {
     try {
       // 1. Delete all budget codes of this project
       if (!profile) return;
-      const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       const q = query(
         collection(db, 'budget_codes'), 
-        where('companyId', '==', targetCompId),
+        where('companyId', '==', projectToDelete.companyId),
         where('projectId', '==', projectToDelete.id)
       );
       const snap = await getDocs(q);
@@ -128,9 +126,10 @@ export default function Projects() {
   const fetchProjects = async () => {
     if (!profile) return;
 
+    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    const projectCacheKey = `projects_${targetCompId}_${profile.role}`;
-    const usersCacheKey = `users_${targetCompId}`;
+    const projectCacheKey = `projects_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
+    const usersCacheKey = `users_${isSuperWithAll ? 'all' : targetCompId}`;
 
     // Load from cache first
     const cachedProjects = localStorage.getItem(projectCacheKey);
@@ -152,7 +151,9 @@ export default function Projects() {
     }
 
     try {
-      const q = query(collection(db, 'projects'), where('companyId', '==', targetCompId));
+      const q = isSuperWithAll
+        ? query(collection(db, 'projects'))
+        : query(collection(db, 'projects'), where('companyId', '==', targetCompId));
       const snap = await getDocs(q);
       let allProjects = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       if (profile.role === 'employee') {
@@ -163,7 +164,9 @@ export default function Projects() {
       localStorage.setItem(projectCacheKey, JSON.stringify(allProjects));
 
       // Fetch users for PM selection
-      const usersQ = query(collection(db, 'users'), where('companyId', '==', targetCompId));
+      const usersQ = isSuperWithAll
+        ? query(collection(db, 'users'))
+        : query(collection(db, 'users'), where('companyId', '==', targetCompId));
       const usersSnap = await getDocs(usersQ);
       const allUsers = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       setUsers(allUsers);
@@ -178,6 +181,10 @@ export default function Projects() {
   }, [profile, selectedCompanyId]);
 
   const startCreating = () => {
+    if (profile.role === 'super_admin' && !selectedCompanyId) {
+      toast.error('Пожалуйста, выберите конкретную компанию в верхнем меню перед созданием объекта.');
+      return;
+    }
     setSelectedProject(null);
     setProjectName('');
     setProjectAddress('');
@@ -201,10 +208,9 @@ export default function Projects() {
     
     // Fetch current codes for this project
     if (!profile) return;
-    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
     const q = query(
       collection(db, 'budget_codes'), 
-      where('companyId', '==', targetCompId),
+      where('companyId', '==', project.companyId),
       where('projectId', '==', project.id)
     );
     const snap = await getDocs(q);

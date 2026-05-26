@@ -188,8 +188,9 @@ export default function Dashboard() {
   useEffect(() => {
     if (!profile) return;
 
+    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    const statsCacheKey = `dashboard_stats_${targetCompId}_${profile.role}`;
+    const statsCacheKey = `dashboard_stats_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
 
     // Load from cache if exists
     const cachedStats = localStorage.getItem(statsCacheKey);
@@ -202,10 +203,9 @@ export default function Dashboard() {
     }
 
     // Real-time listener for requests to keep stats instant
-    const q = query(
-      collection(db, 'requests'),
-      where('companyId', '==', targetCompId)
-    );
+    const q = isSuperWithAll
+      ? query(collection(db, 'requests'))
+      : query(collection(db, 'requests'), where('companyId', '==', targetCompId));
     
     const unsubscribe = onSnapshot(q, (snapshot) => {
       let data = snapshot.docs.map(doc => doc.data());
@@ -235,12 +235,12 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!profile) return;
+    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
 
-    const q = query(
-      collection(db, 'projects'),
-      where('companyId', '==', targetCompId)
-    );
+    const q = isSuperWithAll
+      ? query(collection(db, 'projects'))
+      : query(collection(db, 'projects'), where('companyId', '==', targetCompId));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       let list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -274,8 +274,9 @@ export default function Dashboard() {
   useEffect(() => {
     if (!profile) return;
 
+    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    const pendingCacheKey = `dashboard_pending_${targetCompId}_${profile.role}`;
+    const pendingCacheKey = `dashboard_pending_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
 
     // Load from cache if exists
     const cachedPending = localStorage.getItem(pendingCacheKey);
@@ -287,11 +288,13 @@ export default function Dashboard() {
       }
     }
 
-    const q = query(
-      collection(db, 'requests'),
-      where('companyId', '==', targetCompId),
-      where('status', '==', 'pending')
-    );
+    const q = isSuperWithAll
+      ? query(collection(db, 'requests'), where('status', '==', 'pending'))
+      : query(
+          collection(db, 'requests'),
+          where('companyId', '==', targetCompId),
+          where('status', '==', 'pending')
+        );
 
     const unsubscribe = onSnapshot(q, (snap) => {
       const allPending = snap.docs.map(d => ({ id: d.id, ...d.data() }));

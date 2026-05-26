@@ -56,11 +56,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setCompanies(list);
         
         const stored = localStorage.getItem('super_admin_selected_company');
-        if (stored && list.some(c => c.id === stored)) {
+        if (stored === '') {
+          setSelectedCompanyIdState('');
+        } else if (stored && list.some(c => c.id === stored)) {
           setSelectedCompanyIdState(stored);
-        } else if (list.length > 0) {
-          setSelectedCompanyIdState(list[0].id);
-          localStorage.setItem('super_admin_selected_company', list[0].id);
+        } else {
+          // Default to All Companies ("") on initial load
+          setSelectedCompanyIdState('');
+          localStorage.setItem('super_admin_selected_company', '');
         }
       }, (err) => {
         console.error("Error listening to companies:", err);

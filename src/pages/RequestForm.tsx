@@ -223,10 +223,14 @@ export default function RequestForm() {
       return;
     }
 
+    const isSuperWithAll = profile?.role === 'super_admin' && !selectedCompanyId;
+
     // Fetch dropdown options once
     const fetchOptions = async () => {
       try {
-        const projectsSnap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', targetCompId)));
+        const projectsSnap = isSuperWithAll
+          ? await getDocs(query(collection(db, 'projects')))
+          : await getDocs(query(collection(db, 'projects'), where('companyId', '==', targetCompId)));
         let allProjects = projectsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         if (profile?.role === 'employee') {
           const allowedIds = profile.assignedProjectIds || [];
@@ -234,13 +238,19 @@ export default function RequestForm() {
         }
         setProjects(allProjects);
         
-        const suppliersSnap = await getDocs(query(collection(db, 'suppliers'), where('companyId', '==', targetCompId)));
-        setSuppliers(suppSnap => suppliersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+        const suppliersSnap = isSuperWithAll
+          ? await getDocs(query(collection(db, 'suppliers')))
+          : await getDocs(query(collection(db, 'suppliers'), where('companyId', '==', targetCompId)));
+        setSuppliers(suppliersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
         
         // Fetch company name
-        const compSnap = await getDoc(doc(db, 'companies', targetCompId || ''));
-        if (compSnap.exists()) {
-          setCompanyName(compSnap.data().name || '');
+        if (targetCompId) {
+          const compSnap = await getDoc(doc(db, 'companies', targetCompId));
+          if (compSnap.exists()) {
+            setCompanyName(compSnap.data().name || '');
+          }
+        } else {
+          setCompanyName('Все компании');
         }
       } catch (e) {
         console.error("Error fetching options:", e);
@@ -352,17 +362,19 @@ export default function RequestForm() {
   // Update budget codes when project changes
   useEffect(() => {
     if (projectId && profile) {
+      const p = projects.find(pr => pr.id === projectId);
+      const activeCompId = p?.companyId || targetCompId;
+
       getDocs(query(
         collection(db, 'budget_codes'), 
         where('projectId', '==', projectId),
-        where('companyId', '==', targetCompId)
+        where('companyId', '==', activeCompId)
       ))
         .then(snap => setBudgetCodes(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))))
         .catch(err => {
           handleFirestoreError(err, OperationType.GET, 'budget_codes');
         });
       
-      const p = projects.find(pr => pr.id === projectId);
       if (p) {
         setProjectName(p.name);
         setProjectPMId(p.projectManagerId || '');
@@ -370,7 +382,7 @@ export default function RequestForm() {
         // Generate request number for NEW requests
         if (!id || id === 'new') {
           const fetchNextNumber = async () => {
-             const q = query(collection(db, 'requests'), where('companyId', '==', targetCompId));
+             const q = query(collection(db, 'requests'), where('companyId', '==', activeCompId));
              const snap = await getCountFromServer(q);
              const count = snap.data().count + 1;
              const prefix = p.name.charAt(0).toUpperCase();
@@ -565,6 +577,9 @@ export default function RequestForm() {
       finalStatus = isNewStatus;
     }
 
+    const pSelected = projects.find(pr => pr.id === projectId);
+    const activeCompId = pSelected?.companyId || targetCompId;
+
     const requestData = {
       number: requestNumber,
       date: new Date().toISOString(),
@@ -582,7 +597,7 @@ export default function RequestForm() {
       adminApproverName: finalAdminApproverName,
       deliveryDate,
       comment,
-      companyId: targetCompId,
+      companyId: activeCompId,
       updatedAt: new Date().toISOString()
     };
 
@@ -598,7 +613,7 @@ export default function RequestForm() {
           comment,
           items: data.map(({ materialName, quantity, unit }) => ({ materialName, quantity: Number(quantity), unit })),
           createdAt: new Date().toISOString(),
-          companyId: targetCompId,
+          companyId: activeCompId,
           authorName: profile.fullName,
           authorId: profile.uid,
           status: 'pending' as const
@@ -637,9 +652,9 @@ export default function RequestForm() {
       existingItems.forEach(d => batch.delete(d.ref));
       
       data.forEach(item => {
-        const itemRef = doc(collection(db, `requests/${requestId}/items`), item.id);
-        const { id: _, ...itemPayload } = item;
-        batch.set(itemRef, { ...itemPayload, companyId: targetCompId });
+         const itemRef = doc(collection(db, `requests/${requestId}/items`), item.id);
+         const { id: _, ...itemPayload } = item;
+         batch.set(itemRef, { ...itemPayload, companyId: activeCompId });
       });
 
       await batch.commit();
@@ -665,19 +680,19 @@ export default function RequestForm() {
             message: `Новый статус: ${statusLabels[finalStatus] || finalStatus}. Изменил: ${profile.fullName}`,
             type: 'status_change',
             link: `/requests/${requestId}`,
-            companyId: targetCompId
+            companyId: activeCompId
           });
         }
 
         // Notify Admins if status is pending
         if (finalStatus === 'pending') {
-          await notifyCompanyRole(targetCompId, 'admin', {
+          await notifyCompanyRole(activeCompId, 'admin', {
             title: 'Новая заявка на согласование',
             message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
             type: 'approval_required',
             link: `/requests/${requestId}`
           });
-          await notifyCompanyRole(targetCompId, 'super_admin', {
+          await notifyCompanyRole(activeCompId, 'super_admin', {
             title: 'Новая заявка на согласование',
             message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
             type: 'approval_required',

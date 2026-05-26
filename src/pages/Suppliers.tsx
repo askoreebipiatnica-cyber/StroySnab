@@ -16,8 +16,11 @@ export default function Suppliers() {
 
   const fetchSuppliers = async () => {
     if (!profile) return;
+    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    const q = query(collection(db, 'suppliers'), where('companyId', '==', targetCompId));
+    const q = isSuperWithAll
+      ? query(collection(db, 'suppliers'))
+      : query(collection(db, 'suppliers'), where('companyId', '==', targetCompId));
     const snap = await getDocs(q);
     setSuppliers(snap.docs.map(d => ({ id: d.id, ...d.data() })));
   };
@@ -29,6 +32,10 @@ export default function Suppliers() {
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+    if (profile.role === 'super_admin' && !selectedCompanyId) {
+      toast.error('Пожалуйста, выберите конкретную компанию в верхнем меню перед созданием поставщика.');
+      return;
+    }
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
     try {
       await addDoc(collection(db, 'suppliers'), {

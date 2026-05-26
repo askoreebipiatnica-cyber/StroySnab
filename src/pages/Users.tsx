@@ -275,7 +275,7 @@ export default function Users() {
     }
   };
 
-  const startEditing = (user: any) => {
+  const startEditing = async (user: any) => {
     setEditingUser(user);
     setEditUserName(user.fullName || '');
     setEditUserPhone(user.phone || '');
@@ -284,6 +284,21 @@ export default function Users() {
     setEditUserRole(user.role || 'employee');
     setEditUserIsApprover(user.isApprover || false);
     setEditUserAssignedProjects(user.assignedProjectIds || []);
+    
+    // Fetch projects for the user's actual company
+    if (user.companyId) {
+      try {
+        const projQ = query(
+          collection(db, 'projects'),
+          where('companyId', '==', user.companyId)
+        );
+        const projSnap = await getDocs(projQ);
+        setProjectsList(projSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+      } catch (e) {
+        console.error("Error fetching user projects on edit:", e);
+      }
+    }
+    
     setShowEditModal(true);
   };
 
