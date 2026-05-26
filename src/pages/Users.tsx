@@ -122,7 +122,10 @@ export default function Users() {
       setUsers(usersList);
 
       // Fetch projects
-      if (targetCompanyId) {
+      if (isSuper && !selectedCompanyId) {
+        const projSnap = await getDocs(query(collection(db, 'projects')));
+        setProjectsList(projSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+      } else if (targetCompanyId) {
         const projQ = query(
           collection(db, 'projects'),
           where('companyId', '==', targetCompanyId)

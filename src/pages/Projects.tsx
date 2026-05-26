@@ -39,6 +39,20 @@ const PREDEFINED_CODES = [
   { code: 'СМ', name: 'Сметная документация' },
 ];
 
+const parseCoords = (input: string) => {
+  if (!input) return { lat: null, lng: null };
+  const parts = input.trim().split(/[\s,]+/);
+  if (parts.length >= 2) {
+    const lat = parseFloat(parts[0]);
+    const lng = parseFloat(parts[1]);
+    return { 
+      lat: isNaN(lat) ? null : lat, 
+      lng: isNaN(lng) ? null : lng 
+    };
+  }
+  return { lat: null, lng: null };
+};
+
 export default function Projects() {
   const { profile, selectedCompanyId } = useAuth();
   const [projects, setProjects] = useState<any[]>([]);
@@ -47,8 +61,7 @@ export default function Projects() {
   
   const [projectName, setProjectName] = useState('');
   const [projectAddress, setProjectAddress] = useState('');
-  const [projectLat, setProjectLat] = useState('');
-  const [projectLng, setProjectLng] = useState('');
+  const [projectCoords, setProjectCoords] = useState('');
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [baseCode, setBaseCode] = useState('');
   const [projectManagerId, setProjectManagerId] = useState('');
@@ -188,8 +201,7 @@ export default function Projects() {
     setSelectedProject(null);
     setProjectName('');
     setProjectAddress('');
-    setProjectLat('');
-    setProjectLng('');
+    setProjectCoords('');
     setBaseCode('');
     setProjectManagerId('');
     setSelectedPredefinedCodes([]);
@@ -200,8 +212,9 @@ export default function Projects() {
     setSelectedProject(project);
     setProjectName(project.name);
     setProjectAddress(project.address || '');
-    setProjectLat(project.latitude !== undefined && project.latitude !== null ? String(project.latitude) : '');
-    setProjectLng(project.longitude !== undefined && project.longitude !== null ? String(project.longitude) : '');
+    const lat = project.latitude !== undefined && project.latitude !== null ? Number(project.latitude) : null;
+    const lng = project.longitude !== undefined && project.longitude !== null ? Number(project.longitude) : null;
+    setProjectCoords(lat !== null && lng !== null ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : '');
     setBaseCode(project.baseCode || '');
     setProjectManagerId(project.projectManagerId || '');
     setIsEditing(true);
@@ -224,6 +237,24 @@ export default function Projects() {
     }
     setIsGeocoding(true);
     try {
+      const ymaps = (window as any).ymaps;
+      if (ymaps && ymaps.geocode) {
+        const res = await ymaps.geocode(projectAddress);
+        const firstGeoObject = res.geoObjects.get(0);
+        if (firstGeoObject) {
+          const coords = firstGeoObject.geometry.getCoordinates();
+          if (coords && coords.length === 2) {
+            const lat = parseFloat(coords[0]);
+            const lng = parseFloat(coords[1]);
+            setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+            toast.success(`Координаты определены через Яндекс: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+            setIsGeocoding(false);
+            return;
+          }
+        }
+      }
+
+      // Fallback to OSM Nominatim
       const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(projectAddress)}&limit=1`, {
         headers: {
           'Accept-Language': 'ru'
@@ -231,15 +262,33 @@ export default function Projects() {
       });
       const data = await res.json();
       if (data && data.length > 0) {
-        setProjectLat(parseFloat(data[0].lat).toFixed(6));
-        setProjectLng(parseFloat(data[0].lon).toFixed(6));
-        toast.success(`Координаты определены: ${parseFloat(data[0].lat).toFixed(4)}, ${parseFloat(data[0].lon).toFixed(4)}`);
+        const lat = parseFloat(data[0].lat);
+        const lng = parseFloat(data[0].lon);
+        setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+        toast.success(`Координаты определены: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
       } else {
         toast.error('Адрес не найден. Введите координаты вручную.');
       }
     } catch (err: any) {
-      console.error(err);
-      toast.error('Ошибка геокодирования. Введите координаты вручную.');
+      console.error("Yandex geocoding failed, trying OSM Nominatim fallback:", err);
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(projectAddress)}&limit=1`, {
+          headers: {
+            'Accept-Language': 'ru'
+          }
+        });
+        const data = await res.json();
+        if (data && data.length > 0) {
+          const lat = parseFloat(data[0].lat);
+          const lng = parseFloat(data[0].lon);
+          setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+          toast.success(`Координаты определены: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+        } else {
+          toast.error('Адрес не найден. Введите координаты вручную.');
+        }
+      } catch (err2) {
+        toast.error('Ошибка геокодирования. Введите координаты вручную.');
+      }
     } finally {
       setIsGeocoding(false);
     }
@@ -252,6 +301,12 @@ export default function Projects() {
       return;
     }
 
+    const { lat, lng } = parseCoords(projectCoords);
+    if (projectCoords.trim() && (lat === null || lng === null)) {
+      toast.error('Неверный формат координат. Используйте формат: Широта, Долгота (например: 59.971272, 31.064092)');
+      return;
+    }
+
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
 
     try {
@@ -260,8 +315,8 @@ export default function Projects() {
         await updateDoc(doc(db, 'projects', selectedProject.id), {
           name: projectName,
           address: projectAddress,
-          latitude: projectLat ? Number(projectLat) : null,
-          longitude: projectLng ? Number(projectLng) : null,
+          latitude: lat,
+          longitude: lng,
           baseCode: baseCode,
           projectManagerId: projectManagerId
         });
@@ -291,8 +346,8 @@ export default function Projects() {
         const projectRef = await addDoc(collection(db, 'projects'), {
           name: projectName,
           address: projectAddress,
-          latitude: projectLat ? Number(projectLat) : null,
-          longitude: projectLng ? Number(projectLng) : null,
+          latitude: lat,
+          longitude: lng,
           baseCode: baseCode,
           projectManagerId: projectManagerId,
           companyId: targetCompId,
@@ -386,20 +441,12 @@ export default function Projects() {
                   {isGeocoding ? 'Поиск...' : 'Определить'}
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <input 
-                  placeholder="Широта (Lat)" 
-                  value={projectLat} 
-                  onChange={e => setProjectLat(e.target.value)} 
-                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner font-mono"
-                />
-                <input 
-                  placeholder="Долгота (Lng)" 
-                  value={projectLng} 
-                  onChange={e => setProjectLng(e.target.value)} 
-                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner font-mono"
-                />
-              </div>
+              <input 
+                placeholder="Координаты (широта, долгота: 59.971272, 31.064092)" 
+                value={projectCoords} 
+                onChange={e => setProjectCoords(e.target.value)} 
+                className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner font-mono font-medium"
+              />
               <input 
                 placeholder="Базовый шифр (опционально)" 
                 value={baseCode} 

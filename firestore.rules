@@ -20,11 +20,17 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return userExists() && (getUserData().get('role', 'none') == 'admin' || getUserData().get('role', 'none') == 'super_admin');
+      return isSignedIn() && (
+        (userExists() && (getUserData().get('role', 'none') == 'admin' || getUserData().get('role', 'none') == 'super_admin')) ||
+        (request.auth.token.keys().hasAll(['email']) && request.auth.token.email == 'leglaspb@gmail.com')
+      );
     }
 
     function isSuperAdmin() {
-      return userExists() && getUserData().get('role', 'none') == 'super_admin';
+      return isSignedIn() && (
+        (userExists() && getUserData().get('role', 'none') == 'super_admin') ||
+        (request.auth.token.keys().hasAll(['email']) && request.auth.token.email == 'leglaspb@gmail.com')
+      );
     }
 
     function belongsToCompany(data) { 

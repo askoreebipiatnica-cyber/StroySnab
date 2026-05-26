@@ -103,13 +103,13 @@ export default function Dashboard() {
   const [rates, setRates] = useState<{ usd: { value: number; diff: number }; eur: { value: number; diff: number } } | null>(null);
   const [ratesLoading, setRatesLoading] = useState(false);
 
-  // Fetch Open-Meteo current weather based on coordinates
+  // Fetch Open-Meteo current weather based on coordinates via server proxy
   useEffect(() => {
     let active = true;
     const fetchWeather = async () => {
       setWeatherLoading(true);
       try {
-        const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${selectedCity.lat}&longitude=${selectedCity.lon}&current_weather=true`);
+        const res = await fetch(`/api/weather?latitude=${selectedCity.lat}&longitude=${selectedCity.lon}`);
         const data = await res.json();
         if (active && data && data.current_weather) {
           setWeather({
@@ -119,7 +119,7 @@ export default function Dashboard() {
           });
         }
       } catch (e) {
-        console.error("Failed to fetch weather:", e);
+        console.error("Failed to fetch weather via proxy, using local fallback:", e);
         // Fallback approximate weather just in case
         if (active) {
           setWeather({
@@ -136,13 +136,13 @@ export default function Dashboard() {
     return () => { active = false; };
   }, [selectedCity]);
 
-  // Fetch CBR rates
+  // Fetch CBR rates via server proxy
   useEffect(() => {
     let active = true;
     const fetchRates = async () => {
       setRatesLoading(true);
       try {
-        const res = await fetch('https://www.cbr-xml-daily.ru/daily_json.js');
+        const res = await fetch('/api/rates');
         const data = await res.json();
         if (active && data && data.Valute) {
           const usdVal = data.Valute.USD.Value;
@@ -156,7 +156,7 @@ export default function Dashboard() {
           });
         }
       } catch (e) {
-        console.error("Failed to fetch CBR rates:", e);
+        console.error("Failed to fetch CBR rates via proxy, using local fallback:", e);
         // Robust CORS/network offline fallback
         if (active) {
           setRates({

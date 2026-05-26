@@ -150,3 +150,87 @@
     @apply bg-slate-300;
   }
 }
+
+/* Custom premium styling for Leaflet mark popup */
+.custom-leaflet-popup-branding.leaflet-popup {
+  margin-bottom: 24px;
+}
+
+.custom-leaflet-popup-branding .leaflet-popup-content-wrapper {
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 16px;
+  box-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.08), 0 4px 12px -2px rgba(0, 0, 0, 0.03);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  padding: 0;
+  animation: leafletPopupFadeIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  transform-origin: bottom center;
+}
+
+.dark .custom-leaflet-popup-branding .leaflet-popup-content-wrapper {
+  background: #0f172a; /* Slate 900 */
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 20px 32px -4px rgba(0, 0, 0, 0.35), 0 4px 16px -2px rgba(0, 0, 0, 0.2);
+}
+
+.custom-leaflet-popup-branding .leaflet-popup-content {
+  margin: 0 !important;
+  width: auto !important;
+}
+
+/* Close button styling */
+.custom-leaflet-popup-branding .leaflet-popup-close-button {
+  top: 6px !important;
+  right: 6px !important;
+  color: #94a3b8 !important; /* Slate 400 */
+  font-size: 14px !important;
+  font-weight: bold !important;
+  padding: 2px !important;
+  width: 20px !important;
+  height: 20px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 9999px !important;
+  transition: all 0.2s ease !important;
+}
+
+.custom-leaflet-popup-branding .leaflet-popup-close-button:hover {
+  background: rgba(15, 23, 42, 0.06) !important;
+  color: #0f172a !important;
+}
+
+.dark .custom-leaflet-popup-branding .leaflet-popup-close-button:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff !important;
+}
+
+/* Tip / Arrow styling */
+.custom-leaflet-popup-branding .leaflet-popup-tip-container {
+  animation: leafletPopupFadeIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  transform-origin: top center;
+}
+
+.custom-leaflet-popup-branding .leaflet-popup-tip {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: none;
+}
+
+.dark .custom-leaflet-popup-branding .leaflet-popup-tip {
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+@keyframes leafletPopupFadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}

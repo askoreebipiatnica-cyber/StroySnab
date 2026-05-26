@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, onSnapshot, collection } from 'firebase/firestore';
+import { doc, onSnapshot, collection, updateDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 export type UserRole = 'admin' | 'employee' | 'super_admin';
@@ -99,6 +99,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // Special handling for Super Admin
             if (firebaseUser.email === 'leglaspb@gmail.com') {
               role = 'super_admin';
+              if (data.role !== 'super_admin') {
+                updateDoc(doc(db, 'users', firebaseUser.uid), { role: 'super_admin' })
+                  .then(() => console.log('Successfully self-healed role to super_admin in Firestore!'))
+                  .catch(err => console.error('Error auto-healing role:', err));
+              }
             }
 
             setProfile({ uid: firebaseUser.uid, ...data, role } as UserProfile);

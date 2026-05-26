@@ -180,37 +180,46 @@ export default function Companies() {
   const loadAllData = async () => {
     if (!profile) return;
     setLoading(true);
+    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
     try {
       // 1. Load internal companies
-      const qInternal = query(
-        collection(db, 'internal_companies'), 
-        where('companyId', '==', targetCompId)
-      );
+      const qInternal = isSuperWithAll
+        ? query(collection(db, 'internal_companies'))
+        : query(
+            collection(db, 'internal_companies'), 
+            where('companyId', '==', targetCompId)
+          );
       const snapInternal = await getDocs(qInternal);
       setInternalCompanies(snapInternal.docs.map(d => ({ id: d.id, ...d.data() })));
 
       // 2. Load Contractors
-      const qContractor = query(
-        collection(db, 'contractors'), 
-        where('companyId', '==', targetCompId)
-      );
+      const qContractor = isSuperWithAll
+        ? query(collection(db, 'contractors'))
+        : query(
+            collection(db, 'contractors'), 
+            where('companyId', '==', targetCompId)
+          );
       const snapContractor = await getDocs(qContractor);
       setContractors(snapContractor.docs.map(d => ({ id: d.id, ...d.data() })));
 
       // 3. Load Projects (for bindings)
-      const qProject = query(
-        collection(db, 'projects'), 
-        where('companyId', '==', targetCompId)
-      );
+      const qProject = isSuperWithAll
+        ? query(collection(db, 'projects'))
+        : query(
+            collection(db, 'projects'), 
+            where('companyId', '==', targetCompId)
+          );
       const snapProject = await getDocs(qProject);
       setProjects(snapProject.docs.map(d => ({ id: d.id, ...d.data() })));
 
       // 4. Load Budget Codes (for performed systems mapping)
-      const qBudgetCodes = query(
-        collection(db, 'budget_codes'),
-        where('companyId', '==', targetCompId)
-      );
+      const qBudgetCodes = isSuperWithAll
+        ? query(collection(db, 'budget_codes'))
+        : query(
+            collection(db, 'budget_codes'),
+            where('companyId', '==', targetCompId)
+          );
       const snapBudgetCodes = await getDocs(qBudgetCodes);
       setAllBudgetCodes(snapBudgetCodes.docs.map(d => ({ id: d.id, ...d.data() })));
 

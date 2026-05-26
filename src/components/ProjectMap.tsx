@@ -12,6 +12,8 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [mapTheme, setMapTheme] = useState<'light' | 'dark'>('light');
+  const [ymapsReady, setYmapsReady] = useState(false);
+  const markersRef = useRef<{ [key: string]: any }>({});
 
   // Detect and synchronize dark mode theme
   useEffect(() => {
@@ -28,7 +30,7 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
     return () => observer.disconnect();
   }, []);
 
-  // Resolve missing coordinates on the fly through client-side geocoding with caching
+  // Resolve missing coordinates on the fly through client-side geocoding with caching (natively using Yandex Geocoder)
   useEffect(() => {
     let active = true;
     const resolveCoordinates = async () => {
@@ -49,35 +51,68 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
       const cacheKey = 'stroy_resolved_coords_cache';
       const cache = JSON.parse(localStorage.getItem(cacheKey) || '{}');
 
-      // Loop and resolve with rate limiting delay of 900ms to be safe with Nominatim
-      for (let i = 0; i < missing.length; i++) {
+      // First, immediately load any cached coordinates
+      let hasUpdates = false;
+      const initialStepMapped = mapped.map(p => {
+        if ((p.lat === null || p.lng === null) && cache[p.id]) {
+          hasUpdates = true;
+          return { ...p, lat: cache[p.id].lat, lng: cache[p.id].lng, isResolvedOnTheFly: true };
+        }
+        return p;
+      });
+      if (hasUpdates) {
+        setResolvedProjects(initialStepMapped);
+      }
+
+      // Filter to ones that are still missing coordinates and not resolved via cache
+      const stillMissing = projects.filter(p => {
+        const hasCoords = p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null;
+        return !hasCoords && !cache[p.id];
+      });
+
+      if (stillMissing.length === 0) return;
+
+      const ymaps = (window as any).ymaps;
+
+      // Geocode missing ones on-the-fly
+      for (let i = 0; i < stillMissing.length; i++) {
         if (!active) return;
-        const proj = missing[i];
+        const proj = stillMissing[i];
         if (!proj.address || proj.address === 'Адрес не указан') continue;
 
-        // Check local storage cache
-        if (cache[proj.id]) {
-          const cached = cache[proj.id];
-          setResolvedProjects(prev => prev.map(p => p.id === proj.id ? { ...p, lat: cached.lat, lng: cached.lng, isResolvedOnTheFly: true } : p));
-          continue;
-        }
-
-        // Wait to comply with 1 request per sec rate limits
-        await new Promise(resolve => setTimeout(resolve, 900));
-        if (!active) return;
-
         try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(proj.address)}&limit=1`, {
-            headers: { 'Accept-Language': 'ru' }
-          });
-          const data = await res.json();
-          if (active && data && data.length > 0) {
-            const lat = parseFloat(data[0].lat);
-            const lng = parseFloat(data[0].lon);
-            cache[proj.id] = { lat, lng };
-            localStorage.setItem(cacheKey, JSON.stringify(cache));
+          if (ymapsReady && ymaps && ymaps.geocode) {
+            // NATIVE YANDEX GEOPROCESSING
+            const res = await ymaps.geocode(proj.address);
+            const firstGeoObject = res.geoObjects.get(0);
+            if (firstGeoObject) {
+              const coords = firstGeoObject.geometry.getCoordinates(); // Returns [lat, lng]
+              if (active && coords && coords.length === 2) {
+                const lat = parseFloat(coords[0]);
+                const lng = parseFloat(coords[1]);
+                cache[proj.id] = { lat, lng };
+                localStorage.setItem(cacheKey, JSON.stringify(cache));
 
-            setResolvedProjects(prev => prev.map(p => p.id === proj.id ? { ...p, lat, lng, isResolvedOnTheFly: true } : p));
+                setResolvedProjects(prev => prev.map(p => p.id === proj.id ? { ...p, lat, lng, isResolvedOnTheFly: true } : p));
+              }
+            }
+          } else {
+            // FALLBACK TO OSM NOMINATIM WHEN YANDEX IS STILL BOOTING
+            await new Promise(resolve => setTimeout(resolve, 900));
+            if (!active) return;
+
+            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(proj.address)}&limit=1`, {
+              headers: { 'Accept-Language': 'ru' }
+            });
+            const data = await res.json();
+            if (active && data && data.length > 0) {
+              const lat = parseFloat(data[0].lat);
+              const lng = parseFloat(data[0].lon);
+              cache[proj.id] = { lat, lng };
+              localStorage.setItem(cacheKey, JSON.stringify(cache));
+
+              setResolvedProjects(prev => prev.map(p => p.id === proj.id ? { ...p, lat, lng, isResolvedOnTheFly: true } : p));
+            }
           }
         } catch (err) {
           console.error(`Failed to geocode ${proj.name} on the fly:`, err);
@@ -87,21 +122,36 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
 
     resolveCoordinates();
     return () => { active = false; };
-  }, [projects]);
+  }, [projects, ymapsReady]);
 
-  // Leaflet initialization and sync
-  const markersRef = useRef<{ [key: string]: any }>({});
+  // Yandex Maps initialization and sync
+
+  // Check and wait for window.ymaps to be ready
+  useEffect(() => {
+    const checkYmaps = () => {
+      const ymaps = (window as any).ymaps;
+      if (ymaps && ymaps.ready) {
+        ymaps.ready(() => {
+          setYmapsReady(true);
+        });
+        return true;
+      }
+      return false;
+    };
+
+    if (!checkYmaps()) {
+      const interval = setInterval(() => {
+        if (checkYmaps()) {
+          clearInterval(interval);
+        }
+      }, 100);
+      return () => clearInterval(interval);
+    }
+  }, []);
 
   useEffect(() => {
-    const L = (window as any).L;
-    if (!L || !containerRef.current) return;
-
-    // Destroy old map instance if it exists
-    if (mapRef.current) {
-      mapRef.current.remove();
-      mapRef.current = null;
-      markersRef.current = {};
-    }
+    const ymaps = (window as any).ymaps;
+    if (!ymapsReady || !ymaps || !containerRef.current) return;
 
     // Filter projects that have actual coordinates
     const mapReadyProjects = resolvedProjects.filter(p => p.lat !== null && p.lng !== null);
@@ -119,112 +169,111 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
       initialZoom = mapReadyProjects.length === 1 ? 12 : 9;
     }
 
+    // Destroy old map instance if it exists
+    if (mapRef.current) {
+      try {
+        mapRef.current.destroy();
+      } catch (err) {
+        console.error("Error destroying yandex map:", err);
+      }
+      mapRef.current = null;
+      markersRef.current = {};
+    }
+
     // Create Map
-    const map = L.map(containerRef.current, {
-      zoomControl: false // Draw custom premium controls or place below
-    }).setView([centerLat, centerLng], initialZoom);
-    
-    mapRef.current = map;
-    L.control.zoom({ position: 'topright' }).addTo(map);
-
-    // Apply beautiful minimalist basemap from CartoDB
-    const tileUrl = mapTheme === 'dark' 
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-
-    L.tileLayer(tileUrl, {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      maxZoom: 20
-    }).addTo(map);
-
-    // Render Markers with Custom Interactive Icons
-    mapReadyProjects.forEach(proj => {
-      const pLat = proj.lat!;
-      const pLng = proj.lng!;
-
-      // Define our elegant custom HTML Pin
-      const customIcon = L.divIcon({
-        html: `
-          <div class="relative flex items-center justify-center -translate-x-1/2 -translate-y-1/2 group">
-            <div class="pointer-events-none absolute -top-12 flex flex-col items-center bg-slate-950 dark:bg-slate-900 border border-slate-800 dark:border-slate-700 text-white rounded-xl px-2.5 py-1.5 text-[10px] font-black shadow-2xl select-none opacity-0 group-hover:opacity-100 dark:group-hover:opacity-100 transition-opacity duration-250 z-50 whitespace-nowrap">
-              <span class="max-w-[140px] truncate block">${proj.name}</span>
-              <div class="w-1.5 h-1.5 bg-slate-950 dark:bg-slate-900 rotate-45 -mt-0.5 border-r border-b border-slate-850 dark:border-slate-750"></div>
-            </div>
-            
-            <div class="w-7 h-7 bg-primary-900 border-2 border-white dark:border-slate-950 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-125 duration-200 cursor-pointer">
-              <svg xmlns="http://www.w3.org/2005/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="text-white"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-            </div>
-            <div class="absolute w-7 h-7 bg-primary-800 rounded-full scale-125 opacity-15 -z-10 animate-ping"></div>
-          </div>
-        `,
-        className: 'custom-interactive-project-pin',
-        iconSize: [0, 0], // Anchor centers it manually in HTML layout
-        iconAnchor: [0, 0]
+    try {
+      const map = new ymaps.Map(containerRef.current, {
+        center: [centerLat, centerLng],
+        zoom: initialZoom,
+        controls: ['zoomControl', 'fullscreenControl', 'typeSelector'],
+        behaviors: ['default', 'scrollZoom']
       });
-
-      // Bind Marker
-      const marker = L.marker([pLat, pLng], { icon: customIcon }).addTo(map);
       
-      // Popup with fully-formed HTML Markup matching global branding
-      const popupContent = `
-        <div class="p-3 font-sans max-w-[220px]" style="min-width: 170px;">
-          <h4 class="text-xs font-black uppercase text-slate-400 dark:text-slate-500 tracking-wider mb-1">Строительный объект</h4>
-          <h3 class="text-sm font-black text-slate-950 dark:text-white leading-snug">${proj.name}</h3>
-          <p class="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed bg-slate-100/60 dark:bg-slate-800/60 p-2 rounded-lg border border-slate-200/40 dark:border-slate-800/50">${proj.address || 'Адрес не указан'}</p>
-          <div class="mt-2 text-[10px] text-slate-400 dark:text-slate-500 font-mono flex items-center gap-1">
-            <span>Шир: ${pLat.toFixed(5)}</span>
-            <span>•</span>
-            <span>Долг: ${pLng.toFixed(5)}</span>
+      mapRef.current = map;
+
+      // Render Placemarks with Custom Styled Premium Options
+      mapReadyProjects.forEach(proj => {
+        const pLat = proj.lat!;
+        const pLng = proj.lng!;
+
+        const balloonContent = `
+          <div style="font-family: system-ui, -apple-system, sans-serif; color: #0f172a; padding: 6px; min-width: 190px; max-width: 250px;">
+            <h4 style="margin: 0 0 2px 0; font-size: 9px; font-weight: 900; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em;">Строительный объект</h4>
+            <h3 style="margin: 0 0 6px 0; font-size: 13px; font-weight: 850; color: #0f172a; line-height: 1.3;">${proj.name}</h3>
+            <div style="margin: 0 0 8px 0; font-size: 11px; color: #475569; background: #f8fafc; padding: 6px; border-radius: 6px; border: 1px solid #e2e8f0; line-height: 1.4;">
+              ${proj.address || 'Адрес не указан'}
+            </div>
+            <div style="font-size: 9px; color: #cbd5e1; font-family: monospace; display: flex; gap: 6px;">
+              <span>Шир: ${pLat.toFixed(5)}</span>
+              <span>•</span>
+              <span>Долг: ${pLng.toFixed(5)}</span>
+            </div>
           </div>
-        </div>
-      `;
+        `;
 
-      marker.bindPopup(popupContent, {
-        className: 'custom-leaflet-popup-branding'
+        const placemark = new ymaps.Placemark([pLat, pLng], {
+          balloonContent: balloonContent,
+          hintContent: proj.name
+        }, {
+          preset: 'islands#violetCircleDotIcon',
+          iconColor: '#7c3aed' // Indigo / Violet Premium brand styling
+        });
+
+        placemark.events.add('click', () => {
+          setSelectedProjectId(proj.id);
+        });
+
+        map.geoObjects.add(placemark);
+        markersRef.current[proj.id] = placemark;
       });
 
-      marker.on('click', () => {
-        setSelectedProjectId(proj.id);
-      });
-
-      markersRef.current[proj.id] = marker;
-    });
-
-    setIsMapLoaded(true);
+      setIsMapLoaded(true);
+    } catch (err) {
+      console.error("Yandex map loading failure:", err);
+    }
 
     return () => {
       if (mapRef.current) {
-        mapRef.current.remove();
+        try {
+          mapRef.current.destroy();
+        } catch (err) {
+          console.error("Cleanup error for Yandex map:", err);
+        }
         mapRef.current = null;
         markersRef.current = {};
       }
     };
-  }, [resolvedProjects, mapTheme]);
+  }, [resolvedProjects, ymapsReady]);
 
   // Command map to focus and pan to specific project coordinates
   const handleSelectProject = (proj: any) => {
     if (proj.lat === null || proj.lng === null) return;
     setSelectedProjectId(proj.id);
 
-    if (mapRef.current) {
-      mapRef.current.setView([proj.lat, proj.lng], 12, {
-        animate: true,
-        duration: 1.0
+    const ymaps = (window as any).ymaps;
+    if (mapRef.current && ymaps) {
+      mapRef.current.setCenter([proj.lat, proj.lng], 13, {
+        checkZoomRange: true,
+        duration: 900
       });
       
-      const targetMarker = markersRef.current[proj.id];
-      if (targetMarker) {
-        targetMarker.openPopup();
+      const targetPlacemark = markersRef.current[proj.id];
+      if (targetPlacemark) {
+        setTimeout(() => {
+          if (targetPlacemark && targetPlacemark.balloon) {
+            targetPlacemark.balloon.open();
+          }
+        }, 950);
       }
     }
   };
 
-  const L = (window as any).L;
-  if (!L) {
+  const ymaps = (window as any).ymaps;
+  if (!ymapsReady || !ymaps) {
     return (
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-[2.5rem] p-8 h-[350px] flex flex-col items-center justify-center text-center gap-3 shadow-sm">
         <RefreshCw className="w-8 h-8 text-primary-900 animate-spin" />
-        <p className="text-sm font-bold text-slate-500 dark:text-slate-400">Загрузка интерактивной карты объектов...</p>
+        <p className="text-sm font-bold text-slate-500 dark:text-slate-400">Загрузка Яндекс.Карт...</p>
       </div>
     );
   }
@@ -240,9 +289,9 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
             <Compass className="w-6 h-6 animate-spin-slow text-primary-900" style={{ animationDuration: '8s' }} />
           </div>
           <div>
-            <span className="text-[10px] font-black uppercase tracking-wider text-primary-600 dark:text-primary-450 block mb-0.5">Карта снабжения объектов</span>
+            <span className="text-[10px] font-black uppercase tracking-wider text-primary-600 dark:text-primary-450 block mb-0.5">Карта Яндекс Маршрутизации</span>
             <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              Интерактивная карта строящихся объектов
+              Интерактивная карта Яндекс.Карты
             </h3>
           </div>
         </div>
@@ -263,7 +312,7 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
           {/* Subtle logo placeholder or floating layers state indicator */}
           <div className="absolute bottom-3 left-3 bg-slate-950/75 dark:bg-black/80 backdrop-blur-md text-white/90 text-[10px] py-1 px-2.5 rounded-lg border border-slate-800 font-bold z-20 pointer-events-none uppercase tracking-widest flex items-center gap-1">
             <Layers className="w-3 h-3 text-primary-500" />
-            <span>Слой: {mapTheme === 'dark' ? 'ТЕМНЫЙ КАРТО' : 'СВЕТЛЫЙ КАРТО'}</span>
+            <span>Движок: Яндекс.Карты API</span>
           </div>
         </div>
 
@@ -323,7 +372,7 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
                       <span className="font-semibold text-slate-500 dark:text-slate-405 flex items-center gap-1.5">
                         <span>{p.lat.toFixed(4)}, {p.lng.toFixed(4)}</span>
                         {p.isResolvedOnTheFly && (
-                          <span className="text-teal-600 font-sans tracking-tight text-[8px] uppercase font-black" title="Coordinates determined by Address automatically via Nominatim client-side geocoding">
+                          <span className="text-teal-600 font-sans tracking-tight text-[8px] uppercase font-black" title="Координаты определены по адресу">
                             • АВТО-ГПС
                           </span>
                         )}
