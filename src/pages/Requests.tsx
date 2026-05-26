@@ -69,7 +69,7 @@ function StatusBadge({ status, statusColors, statusLabels, className }: StatusBa
 }
 
 export default function Requests() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId } = useAuth();
   const [requests, setRequests] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -199,8 +199,9 @@ export default function Requests() {
   useEffect(() => {
     if (!profile) return;
     
-    const projectCacheKey = `projects_${profile.companyId}_${profile.role}`;
-    const requestsCacheKey = `requests_${profile.companyId}_${profile.role}`;
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+    const projectCacheKey = `projects_${targetCompId}_${profile.role}`;
+    const requestsCacheKey = `requests_${targetCompId}_${profile.role}`;
 
     // Load projects from cache if exists
     const cachedProjects = localStorage.getItem(projectCacheKey);
@@ -231,7 +232,7 @@ export default function Requests() {
 
         const draftsQuery = query(
           collection(db, 'requests'),
-          where('companyId', '==', profile.companyId),
+          where('companyId', '==', targetCompId),
           where('status', '==', 'draft')
         );
 
@@ -259,7 +260,7 @@ export default function Requests() {
     cleanOldDrafts();
 
     // Fetch projects
-    getDocs(query(collection(db, 'projects'), where('companyId', '==', profile.companyId)))
+    getDocs(query(collection(db, 'projects'), where('companyId', '==', targetCompId)))
       .then(projSnap => {
         let allProj = projSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         if (profile.role === 'employee') {
@@ -276,7 +277,7 @@ export default function Requests() {
     // Real-time requests listener
     const q = query(
       collection(db, 'requests'),
-      where('companyId', '==', profile.companyId),
+      where('companyId', '==', targetCompId),
       orderBy('createdAt', 'desc')
     );
 
@@ -296,7 +297,7 @@ export default function Requests() {
     });
 
     return () => unsubscribe();
-  }, [profile]);
+  }, [profile, selectedCompanyId]);
 
   const exportToExcel = () => {
     const ws = XLSX.utils.json_to_sheet(requests.map(r => ({

@@ -6,7 +6,7 @@ import { Plus, Trash2, Truck, Phone, Hash, User } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 
 export default function Suppliers() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId } = useAuth();
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [newName, setNewName] = useState('');
   const [newContacts, setNewContacts] = useState('');
@@ -16,18 +16,20 @@ export default function Suppliers() {
 
   const fetchSuppliers = async () => {
     if (!profile) return;
-    const q = query(collection(db, 'suppliers'), where('companyId', '==', profile.companyId));
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+    const q = query(collection(db, 'suppliers'), where('companyId', '==', targetCompId));
     const snap = await getDocs(q);
     setSuppliers(snap.docs.map(d => ({ id: d.id, ...d.data() })));
   };
 
   useEffect(() => {
     fetchSuppliers();
-  }, [profile]);
+  }, [profile, selectedCompanyId]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
     try {
       await addDoc(collection(db, 'suppliers'), {
         name: newName,
@@ -35,7 +37,7 @@ export default function Suppliers() {
         inn: newInn,
         managerName: newManagerName,
         managerPhone: newManagerPhone,
-        companyId: profile.companyId,
+        companyId: targetCompId,
         createdAt: new Date().toISOString()
       });
       setNewName('');

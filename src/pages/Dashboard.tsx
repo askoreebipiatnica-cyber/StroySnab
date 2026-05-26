@@ -43,7 +43,7 @@ interface ChatMessage {
 }
 
 export default function Dashboard() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId } = useAuth();
   
   // Stats
   const [stats, setStats] = useState({
@@ -187,7 +187,8 @@ export default function Dashboard() {
   useEffect(() => {
     if (!profile) return;
 
-    const statsCacheKey = `dashboard_stats_${profile.companyId}_${profile.role}`;
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+    const statsCacheKey = `dashboard_stats_${targetCompId}_${profile.role}`;
 
     // Load from cache if exists
     const cachedStats = localStorage.getItem(statsCacheKey);
@@ -202,7 +203,7 @@ export default function Dashboard() {
     // Real-time listener for requests to keep stats instant
     const q = query(
       collection(db, 'requests'),
-      where('companyId', '==', profile.companyId)
+      where('companyId', '==', targetCompId)
     );
     
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -226,7 +227,7 @@ export default function Dashboard() {
     });
 
     return () => unsubscribe();
-  }, [profile]);
+  }, [profile, selectedCompanyId]);
 
   // 2. Fetch Config settings for Telegram
   useEffect(() => {
@@ -243,7 +244,8 @@ export default function Dashboard() {
   useEffect(() => {
     if (!profile) return;
 
-    const pendingCacheKey = `dashboard_pending_${profile.companyId}_${profile.role}`;
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+    const pendingCacheKey = `dashboard_pending_${targetCompId}_${profile.role}`;
 
     // Load from cache if exists
     const cachedPending = localStorage.getItem(pendingCacheKey);
@@ -257,7 +259,7 @@ export default function Dashboard() {
 
     const q = query(
       collection(db, 'requests'),
-      where('companyId', '==', profile.companyId),
+      where('companyId', '==', targetCompId),
       where('status', '==', 'pending')
     );
 
@@ -281,7 +283,7 @@ export default function Dashboard() {
     });
 
     return () => unsubscribe();
-  }, [profile]);
+  }, [profile, selectedCompanyId]);
 
   // Scroll to bottom of chat
   useEffect(() => {

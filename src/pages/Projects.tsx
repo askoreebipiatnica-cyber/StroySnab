@@ -40,7 +40,7 @@ const PREDEFINED_CODES = [
 ];
 
 export default function Projects() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId } = useAuth();
   const [projects, setProjects] = useState<any[]>([]);
   const [selectedProject, setSelectedProject] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -70,9 +70,10 @@ export default function Projects() {
     // Fetch budget codes for this project
     try {
       if (!profile) return;
+      const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       const q = query(
         collection(db, 'budget_codes'), 
-        where('companyId', '==', profile.companyId),
+        where('companyId', '==', targetCompId),
         where('projectId', '==', project.id)
       );
       const snap = await getDocs(q);
@@ -91,9 +92,10 @@ export default function Projects() {
     try {
       // 1. Delete all budget codes of this project
       if (!profile) return;
+      const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       const q = query(
         collection(db, 'budget_codes'), 
-        where('companyId', '==', profile.companyId),
+        where('companyId', '==', targetCompId),
         where('projectId', '==', projectToDelete.id)
       );
       const snap = await getDocs(q);
@@ -123,8 +125,9 @@ export default function Projects() {
   const fetchProjects = async () => {
     if (!profile) return;
 
-    const projectCacheKey = `projects_${profile.companyId}_${profile.role}`;
-    const usersCacheKey = `users_${profile.companyId}`;
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+    const projectCacheKey = `projects_${targetCompId}_${profile.role}`;
+    const usersCacheKey = `users_${targetCompId}`;
 
     // Load from cache first
     const cachedProjects = localStorage.getItem(projectCacheKey);
@@ -146,7 +149,7 @@ export default function Projects() {
     }
 
     try {
-      const q = query(collection(db, 'projects'), where('companyId', '==', profile.companyId));
+      const q = query(collection(db, 'projects'), where('companyId', '==', targetCompId));
       const snap = await getDocs(q);
       let allProjects = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       if (profile.role === 'employee') {
@@ -157,7 +160,7 @@ export default function Projects() {
       localStorage.setItem(projectCacheKey, JSON.stringify(allProjects));
 
       // Fetch users for PM selection
-      const usersQ = query(collection(db, 'users'), where('companyId', '==', profile.companyId));
+      const usersQ = query(collection(db, 'users'), where('companyId', '==', targetCompId));
       const usersSnap = await getDocs(usersQ);
       const allUsers = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       setUsers(allUsers);
@@ -169,7 +172,7 @@ export default function Projects() {
 
   useEffect(() => {
     fetchProjects();
-  }, [profile]);
+  }, [profile, selectedCompanyId]);
 
   const startCreating = () => {
     setSelectedProject(null);
@@ -191,9 +194,10 @@ export default function Projects() {
     
     // Fetch current codes for this project
     if (!profile) return;
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
     const q = query(
       collection(db, 'budget_codes'), 
-      where('companyId', '==', profile.companyId),
+      where('companyId', '==', targetCompId),
       where('projectId', '==', project.id)
     );
     const snap = await getDocs(q);
@@ -207,6 +211,8 @@ export default function Projects() {
       return;
     }
 
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+
     try {
       if (selectedProject) {
         // Update existing
@@ -218,10 +224,9 @@ export default function Projects() {
         });
 
         // Sync codes
-        if (!profile) return;
         const q = query(
           collection(db, 'budget_codes'), 
-          where('companyId', '==', profile.companyId),
+          where('companyId', '==', targetCompId),
           where('projectId', '==', selectedProject.id)
         );
         const snap = await getDocs(q);
@@ -233,7 +238,7 @@ export default function Projects() {
           batch.set(newCodeRef, {
             ...c,
             projectId: selectedProject.id,
-            companyId: profile.companyId
+            companyId: targetCompId
           });
         });
         await batch.commit();
@@ -245,7 +250,7 @@ export default function Projects() {
           address: projectAddress,
           baseCode: baseCode,
           projectManagerId: projectManagerId,
-          companyId: profile.companyId,
+          companyId: targetCompId,
           createdAt: new Date().toISOString()
         });
 
@@ -255,7 +260,7 @@ export default function Projects() {
           batch.set(newCodeRef, {
             ...c,
             projectId: projectRef.id,
-            companyId: profile.companyId
+            companyId: targetCompId
           });
         });
         await batch.commit();

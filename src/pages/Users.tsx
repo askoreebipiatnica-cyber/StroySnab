@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { collection, query, where, getDocs, updateDoc, doc, setDoc, orderBy, limit } from 'firebase/firestore';
+import { collection, query, where, getDocs, updateDoc, doc, setDoc, orderBy, limit, deleteDoc } from 'firebase/firestore';
 import { initializeApp, getApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { db } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
-import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Eye, EyeOff, Key, Phone, Briefcase, Pencil, Search } from 'lucide-react';
+import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Eye, EyeOff, Key, Phone, Briefcase, Pencil, Search, Trash2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../lib/utils';
@@ -86,6 +86,26 @@ export default function Users() {
       await fetchCompanies();
     } catch (err: any) {
       toast.error('Ошибка создания: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeleteCompany = async (companyId: string, companyName: string) => {
+    if (profile?.role !== 'super_admin') {
+      toast.error('Недостаточно прав для удаления компании.');
+      return;
+    }
+    if (!window.confirm(`Вы уверены, что хотите полностью удалить компанию "${companyName}" и закрыть к ней доступ? Это действие необратимо.`)) {
+      return;
+    }
+    setLoading(true);
+    try {
+      await deleteDoc(doc(db, 'companies', companyId));
+      toast.success(`Компания "${companyName}" успешно удалена.`);
+      await fetchCompanies();
+    } catch (err: any) {
+      toast.error('Ошибка удаления: ' + err.message);
     } finally {
       setLoading(false);
     }
@@ -430,6 +450,14 @@ export default function Users() {
                             <p className="text-[10px] text-slate-400 font-mono">ID: {company.id}</p>
                           </div>
                         </div>
+                        
+                        <button
+                          onClick={() => handleDeleteCompany(company.id, company.name)}
+                          className="text-red-500 hover:text-red-750 dark:text-red-400 dark:hover:text-red-300 p-2 rounded-xl hover:bg-red-50 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                          title="Удалить компанию"
+                        >
+                          <Trash2 className="w-4.5 h-4.5" />
+                        </button>
                       </div>
 
                       <div className="space-y-1.5 p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border dark:border-slate-850">
@@ -530,8 +558,8 @@ export default function Users() {
       {/* Edit User Modal */}
       {showEditModal && (
         <div className="fixed inset-0 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border dark:border-slate-800">
-            <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/30">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border dark:border-slate-800 flex flex-col max-h-[90vh]">
+            <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/30 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-900 text-white rounded-xl flex items-center justify-center shadow-lg shadow-primary-900/20">
                   <Pencil className="w-5 h-5" />
@@ -550,7 +578,7 @@ export default function Users() {
               </button>
             </div>
 
-            <form onSubmit={handleUpdateUser} className="p-8 space-y-6">
+            <form onSubmit={handleUpdateUser} className="p-8 space-y-6 overflow-y-auto flex-1">
               <div className="space-y-2">
                 <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">ФИО Сотрудника</label>
                 <input 
@@ -667,8 +695,8 @@ export default function Users() {
 
       {showAddModal && (
         <div className="fixed inset-0 bg-slate-900/60 dark:bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border dark:border-slate-800">
-            <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/30">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200 border dark:border-slate-800 flex flex-col max-h-[90vh]">
+            <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/30 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 bg-primary-900 text-white rounded-xl flex items-center justify-center shadow-lg shadow-primary-900/20">
                   <User className="w-5 h-5" />
@@ -687,7 +715,7 @@ export default function Users() {
               </button>
             </div>
 
-            <form onSubmit={handleAddUser} className="p-8 space-y-6">
+            <form onSubmit={handleAddUser} className="p-8 space-y-6 overflow-y-auto flex-1">
               {profile?.role === 'super_admin' && (
                 <div className="space-y-2">
                   <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Компания-Привязка</label>

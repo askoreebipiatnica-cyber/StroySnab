@@ -73,7 +73,7 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 }
 
 export default function Companies() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId } = useAuth();
   
   // Tab states
   const [activeTab, setActiveTab] = useState<'internal' | 'contractor'>('internal');
@@ -175,16 +175,17 @@ export default function Companies() {
       }
       loadAllData();
     }
-  }, [profile]);
+  }, [profile, selectedCompanyId]);
 
   const loadAllData = async () => {
     if (!profile) return;
     setLoading(true);
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
     try {
       // 1. Load internal companies
       const qInternal = query(
         collection(db, 'internal_companies'), 
-        where('companyId', '==', profile.companyId)
+        where('companyId', '==', targetCompId)
       );
       const snapInternal = await getDocs(qInternal);
       setInternalCompanies(snapInternal.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -192,7 +193,7 @@ export default function Companies() {
       // 2. Load Contractors
       const qContractor = query(
         collection(db, 'contractors'), 
-        where('companyId', '==', profile.companyId)
+        where('companyId', '==', targetCompId)
       );
       const snapContractor = await getDocs(qContractor);
       setContractors(snapContractor.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -200,7 +201,7 @@ export default function Companies() {
       // 3. Load Projects (for bindings)
       const qProject = query(
         collection(db, 'projects'), 
-        where('companyId', '==', profile.companyId)
+        where('companyId', '==', targetCompId)
       );
       const snapProject = await getDocs(qProject);
       setProjects(snapProject.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -208,7 +209,7 @@ export default function Companies() {
       // 4. Load Budget Codes (for performed systems mapping)
       const qBudgetCodes = query(
         collection(db, 'budget_codes'),
-        where('companyId', '==', profile.companyId)
+        where('companyId', '==', targetCompId)
       );
       const snapBudgetCodes = await getDocs(qBudgetCodes);
       setAllBudgetCodes(snapBudgetCodes.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -232,12 +233,13 @@ export default function Companies() {
     }
 
     try {
+      const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       const payload = {
         name: internalName.trim(),
         activityType: 'Карточка предприятия',
         projectRoles: [],
         requisites: internalRequisites || null,
-        companyId: profile.companyId,
+        companyId: targetCompId,
         updatedAt: new Date().toISOString()
       };
 
@@ -311,12 +313,13 @@ export default function Companies() {
     }
 
     try {
+      const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       const payload: any = {
         name: contractorName.trim(),
         contacts: contractorContacts.trim(),
         projectIds: contractorProjects,
         budgetCodeIds: contractorBudgetCodes,
-        companyId: profile.companyId,
+        companyId: targetCompId,
         updatedAt: new Date().toISOString()
       };
 

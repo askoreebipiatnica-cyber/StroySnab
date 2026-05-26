@@ -27,7 +27,7 @@ import SettingsModal from './SettingsModal';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 export default function Layout() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId, setSelectedCompanyId, companies } = useAuth();
   const { isOnline, pendingCount, isSyncing, sync } = useOnlineStatus();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isSettingsOpen, setSettingsOpen] = useState(false);
@@ -140,7 +140,25 @@ export default function Layout() {
             <Menu className="w-6 h-6" />
           </button>
           
-          <div className="flex-1" />
+          <div className="flex-1 flex items-center pl-4 lg:pl-6">
+            {profile?.role === 'super_admin' && companies.length > 0 && (
+              <div className="flex items-center gap-2 max-w-xs md:max-w-md bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1">
+                <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+                <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest hidden md:inline shrink-0">Компания:</span>
+                <select
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                  className="bg-transparent text-slate-900 dark:text-white text-xs font-bold leading-none focus:outline-none focus:ring-0 cursor-pointer border-0 p-0 pr-6"
+                >
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.id} className="bg-white dark:bg-slate-900">
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
           
           <div className="flex items-center gap-3">
             {/* Offline/Online Status Widget */}

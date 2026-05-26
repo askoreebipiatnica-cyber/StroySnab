@@ -28,7 +28,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 
 export default function Analytics() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId } = useAuth();
   const [completedRequests, setCompletedRequests] = useState<any[]>([]);
   const [allUpds, setAllUpds] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
@@ -55,11 +55,12 @@ export default function Analytics() {
     
     const fetchData = async () => {
       setLoading(true);
+      const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       try {
         // 1. Fetch completed (delivered) requests
         const q = query(
           collection(db, 'requests'),
-          where('companyId', '==', profile.companyId),
+          where('companyId', '==', targetCompId),
           where('status', '==', 'delivered'),
           orderBy('deliveredAt', 'desc')
         );
@@ -72,8 +73,6 @@ export default function Analytics() {
         setCompletedRequests(requests);
 
         // 2. Fetch all UPD attachments
-        // We might need to fetch them for each request since collectionGroup might be restricted by rules
-        // or just fetch them all if rules allow
         const updPromises = requests.map(req => 
           getDocs(query(collection(db, `requests/${req.id}/attachments`), where('category', '==', 'upd')))
         );
@@ -97,7 +96,7 @@ export default function Analytics() {
         setAllUpds(upds);
 
         // 3. Fetch projects for filters
-        const projSnap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', profile.companyId)));
+        const projSnap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', targetCompId)));
         let projData = projSnap.docs.map(d => ({ id: d.id, ...d.data() }));
         if (profile.role === 'employee') {
           const allowedIds = profile.assignedProjectIds || [];
@@ -118,7 +117,7 @@ export default function Analytics() {
     };
 
     fetchData();
-  }, [profile]);
+  }, [profile, selectedCompanyId]);
 
   const handleExportUpdArchive = () => {
     const ws = XLSX.utils.json_to_sheet(allUpds.map(u => ({

@@ -199,6 +199,62 @@ export default function Login() {
     }
   };
 
+  const loginAsSuperAdmin = async () => {
+    setEmail('leglaspb@gmail.com');
+    setPassword('012656');
+    setLoading(true);
+    try {
+      const userCred = await signInWithEmailAndPassword(auth, 'leglaspb@gmail.com', '012656');
+      const userDoc = await getDoc(doc(db, 'users', userCred.user.uid));
+      if (!userDoc.exists()) {
+        const companyId = crypto.randomUUID();
+        await setDoc(doc(db, 'companies', companyId), {
+          name: 'Главная компания СтройСнаб',
+          createdAt: new Date().toISOString()
+        });
+        await setDoc(doc(db, 'users', userCred.user.uid), {
+          email: 'leglaspb@gmail.com',
+          fullName: 'Супер Администратор',
+          role: 'super_admin',
+          companyId,
+          createdAt: new Date().toISOString()
+        });
+      }
+      toast.success('Вход выполнен (Супер Админ)');
+      navigate('/');
+    } catch (error: any) {
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential') {
+        try {
+          const userCred = await createUserWithEmailAndPassword(auth, 'leglaspb@gmail.com', '012656');
+          const companyId = crypto.randomUUID();
+          await setDoc(doc(db, 'companies', companyId), {
+            name: 'Главная компания СтройСнаб',
+            createdAt: new Date().toISOString()
+          });
+          await setDoc(doc(db, 'users', userCred.user.uid), {
+            email: 'leglaspb@gmail.com',
+            fullName: 'Супер Администратор',
+            role: 'super_admin',
+            companyId,
+            createdAt: new Date().toISOString()
+          });
+          toast.success('Супер-админ аккаунт создан и выполнен вход!');
+          navigate('/');
+        } catch (createError: any) {
+          if (createError.code === 'auth/email-already-in-use') {
+            toast.error('Аккаунт leglaspb@gmail.com уже существует, но пароль не подходит (используйте ваш пароль).');
+          } else {
+            toast.error('Ошибка входа: ' + createError.message);
+          }
+        }
+      } else {
+        toast.error('Ошибка: ' + error.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col items-center justify-center p-6 transition-colors">
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -216,14 +272,24 @@ export default function Login() {
           )}
         </div>
 
-        <div className="p-8 pb-0">
+        <div className="p-8 pb-0 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
+            type="button"
             onClick={loginAsAdmin}
             disabled={loading}
-            className="w-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold py-3 rounded-xl transition-all border-2 border-slate-900 dark:border-slate-700 flex items-center justify-center gap-2 group mb-2 shadow-[4px_4px_0px_0px_rgba(15,23,42,1)] dark:shadow-[4px_4px_0px_0px_rgba(30,41,59,1)] active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+            className="w-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold py-2.5 rounded-xl transition-all border-2 border-slate-900 dark:border-slate-700 flex items-center justify-center gap-2 group shadow-[3px_3px_0px_0px_rgba(15,23,42,1)] dark:shadow-[3px_3px_0px_0px_rgba(30,41,59,1)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none text-xs"
           >
-            <LogIn className="w-5 h-5 transition-transform group-hover:translate-x-1" />
-            ВОЙТИ КАК АДМИН
+            <LogIn className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+            КАК АДМИН
+          </button>
+          <button
+            type="button"
+            onClick={loginAsSuperAdmin}
+            disabled={loading}
+            className="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold py-2.5 rounded-xl transition-all border-2 border-slate-900 dark:border-slate-100 flex items-center justify-center gap-2 group shadow-[3px_3px_0px_0px_rgba(15,23,42,0.3)] dark:shadow-[3px_3px_0px_0px_rgba(255,255,255,0.15)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none text-xs"
+          >
+            <LogIn className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+            КАК СУПЕР АДМИН
           </button>
         </div>
 

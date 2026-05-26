@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, collection } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 
 export type UserRole = 'admin' | 'employee' | 'super_admin';
@@ -21,14 +21,56 @@ interface AuthContextType {
   user: FirebaseUser | null;
   profile: UserProfile | null;
   loading: boolean;
+  selectedCompanyId: string;
+  setSelectedCompanyId: (id: string) => void;
+  companies: any[];
 }
 
-const AuthContext = createContext<AuthContextType>({ user: null, profile: null, loading: true });
+const AuthContext = createContext<AuthContextType>({ 
+  user: null, 
+  profile: null, 
+  loading: true,
+  selectedCompanyId: '',
+  setSelectedCompanyId: () => {},
+  companies: []
+});
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedCompanyId, setSelectedCompanyIdState] = useState(() => {
+    return localStorage.getItem('super_admin_selected_company') || '';
+  });
+  const [companies, setCompanies] = useState<any[]>([]);
+
+  const setSelectedCompanyId = (id: string) => {
+    setSelectedCompanyIdState(id);
+    localStorage.setItem('super_admin_selected_company', id);
+  };
+
+  useEffect(() => {
+    if (profile?.role === 'super_admin') {
+      const unsubscribe = onSnapshot(collection(db, 'companies'), (snap) => {
+        const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setCompanies(list);
+        
+        const stored = localStorage.getItem('super_admin_selected_company');
+        if (stored && list.some(c => c.id === stored)) {
+          setSelectedCompanyIdState(stored);
+        } else if (list.length > 0) {
+          setSelectedCompanyIdState(list[0].id);
+          localStorage.setItem('super_admin_selected_company', list[0].id);
+        }
+      }, (err) => {
+        console.error("Error listening to companies:", err);
+      });
+      return () => unsubscribe();
+    } else {
+      setCompanies([]);
+      setSelectedCompanyIdState('');
+    }
+  }, [profile]);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -84,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, profile, loading }}>
+    <AuthContext.Provider value={{ user, profile, loading, selectedCompanyId, setSelectedCompanyId, companies }}>
       {children}
     </AuthContext.Provider>
   );
