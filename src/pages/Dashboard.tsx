@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import ProjectMap from '../components/ProjectMap';
 import { collection, query, where, getDocs, updateDoc, doc, onSnapshot } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
@@ -224,6 +225,35 @@ export default function Dashboard() {
       localStorage.setItem(statsCacheKey, JSON.stringify(nextStats));
     }, (error) => {
       handleFirestoreError(error, OperationType.GET, 'requests');
+    });
+
+    return () => unsubscribe();
+  }, [profile, selectedCompanyId]);
+
+  // Real-time listener for current projects to render on map
+  const [projects, setProjects] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (!profile) return;
+    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+
+    const q = query(
+      collection(db, 'projects'),
+      where('companyId', '==', targetCompId)
+    );
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      let list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      
+      // If user is employee, filter by assignedProjectIds
+      if (profile.role === 'employee') {
+        const allowedIds = profile.assignedProjectIds || [];
+        list = list.filter(p => allowedIds.includes(p.id));
+      }
+      
+      setProjects(list);
+    }, (error) => {
+      console.error("Error fetching projects for dashboard map:", error);
     });
 
     return () => unsubscribe();
@@ -662,6 +692,15 @@ export default function Dashboard() {
         </motion.div>
 
       </div>
+
+      {/* Interactive Map of Active Construction Sites */}
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.22 }}
+      >
+        <ProjectMap projects={projects} />
+      </motion.div>
 
       {/* Telegram Automation Hub (Dual Panel Layout) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

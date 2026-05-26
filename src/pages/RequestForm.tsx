@@ -84,8 +84,9 @@ const columnHelper = createColumnHelper<TableItem>();
 
 export default function RequestForm() {
   const { id } = useParams();
-  const { profile, user, loading: authLoading } = useAuth();
+  const { profile, user, loading: authLoading, selectedCompanyId } = useAuth();
   const navigate = useNavigate();
+  const targetCompId = (profile?.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile?.companyId;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
@@ -225,19 +226,19 @@ export default function RequestForm() {
     // Fetch dropdown options once
     const fetchOptions = async () => {
       try {
-        const projectsSnap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', profile.companyId)));
+        const projectsSnap = await getDocs(query(collection(db, 'projects'), where('companyId', '==', targetCompId)));
         let allProjects = projectsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        if (profile.role === 'employee') {
+        if (profile?.role === 'employee') {
           const allowedIds = profile.assignedProjectIds || [];
           allProjects = allProjects.filter(p => allowedIds.includes(p.id));
         }
         setProjects(allProjects);
         
-        const suppliersSnap = await getDocs(query(collection(db, 'suppliers'), where('companyId', '==', profile.companyId)));
+        const suppliersSnap = await getDocs(query(collection(db, 'suppliers'), where('companyId', '==', targetCompId)));
         setSuppliers(suppSnap => suppliersSnap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
         
         // Fetch company name
-        const compSnap = await getDoc(doc(db, 'companies', profile.companyId));
+        const compSnap = await getDoc(doc(db, 'companies', targetCompId || ''));
         if (compSnap.exists()) {
           setCompanyName(compSnap.data().name || '');
         }
@@ -354,7 +355,7 @@ export default function RequestForm() {
       getDocs(query(
         collection(db, 'budget_codes'), 
         where('projectId', '==', projectId),
-        where('companyId', '==', profile.companyId)
+        where('companyId', '==', targetCompId)
       ))
         .then(snap => setBudgetCodes(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))))
         .catch(err => {
@@ -369,7 +370,7 @@ export default function RequestForm() {
         // Generate request number for NEW requests
         if (!id || id === 'new') {
           const fetchNextNumber = async () => {
-             const q = query(collection(db, 'requests'), where('companyId', '==', profile.companyId));
+             const q = query(collection(db, 'requests'), where('companyId', '==', targetCompId));
              const snap = await getCountFromServer(q);
              const count = snap.data().count + 1;
              const prefix = p.name.charAt(0).toUpperCase();
@@ -581,7 +582,7 @@ export default function RequestForm() {
       adminApproverName: finalAdminApproverName,
       deliveryDate,
       comment,
-      companyId: profile.companyId,
+      companyId: targetCompId,
       updatedAt: new Date().toISOString()
     };
 
@@ -597,7 +598,7 @@ export default function RequestForm() {
           comment,
           items: data.map(({ materialName, quantity, unit }) => ({ materialName, quantity: Number(quantity), unit })),
           createdAt: new Date().toISOString(),
-          companyId: profile.companyId,
+          companyId: targetCompId,
           authorName: profile.fullName,
           authorId: profile.uid,
           status: 'pending' as const
@@ -638,7 +639,7 @@ export default function RequestForm() {
       data.forEach(item => {
         const itemRef = doc(collection(db, `requests/${requestId}/items`), item.id);
         const { id: _, ...itemPayload } = item;
-        batch.set(itemRef, { ...itemPayload, companyId: profile.companyId });
+        batch.set(itemRef, { ...itemPayload, companyId: targetCompId });
       });
 
       await batch.commit();
@@ -664,19 +665,19 @@ export default function RequestForm() {
             message: `Новый статус: ${statusLabels[finalStatus] || finalStatus}. Изменил: ${profile.fullName}`,
             type: 'status_change',
             link: `/requests/${requestId}`,
-            companyId: profile.companyId
+            companyId: targetCompId
           });
         }
 
         // Notify Admins if status is pending
         if (finalStatus === 'pending') {
-          await notifyCompanyRole(profile.companyId, 'admin', {
+          await notifyCompanyRole(targetCompId, 'admin', {
             title: 'Новая заявка на согласование',
             message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
             type: 'approval_required',
             link: `/requests/${requestId}`
           });
-          await notifyCompanyRole(profile.companyId, 'super_admin', {
+          await notifyCompanyRole(targetCompId, 'super_admin', {
             title: 'Новая заявка на согласование',
             message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
             type: 'approval_required',

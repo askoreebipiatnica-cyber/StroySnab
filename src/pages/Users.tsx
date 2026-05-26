@@ -11,7 +11,7 @@ import { cn } from '../lib/utils';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export default function Users() {
-  const { profile } = useAuth();
+  const { profile, selectedCompanyId, setSelectedCompanyId, companies } = useAuth();
   const [users, setUsers] = useState<any[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newUserName, setNewUserName] = useState('');
@@ -27,8 +27,6 @@ export default function Users() {
 
   // Super Admin specific state
   const [activeTab, setActiveTab] = useState<'users' | 'companies'>('users');
-  const [companies, setCompanies] = useState<any[]>([]);
-  const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [newCompanyName, setNewCompanyName] = useState('');
 
   // Search parameters support
@@ -55,16 +53,7 @@ export default function Users() {
   const [projectsList, setProjectsList] = useState<any[]>([]);
 
   const fetchCompanies = async () => {
-    try {
-      const snap = await getDocs(collection(db, 'companies'));
-      const list = snap.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) }));
-      setCompanies(list);
-      if (list.length > 0 && !selectedCompanyId) {
-        setSelectedCompanyId(list[0].id);
-      }
-    } catch (e) {
-      console.error("Error fetching companies:", e);
-    }
+    // Reactive updates handled globally by AuthProvider real-time listener
   };
 
   const handleCreateCompany = async (e: React.FormEvent) => {

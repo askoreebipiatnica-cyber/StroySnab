@@ -47,6 +47,9 @@ export default function Projects() {
   
   const [projectName, setProjectName] = useState('');
   const [projectAddress, setProjectAddress] = useState('');
+  const [projectLat, setProjectLat] = useState('');
+  const [projectLng, setProjectLng] = useState('');
+  const [isGeocoding, setIsGeocoding] = useState(false);
   const [baseCode, setBaseCode] = useState('');
   const [projectManagerId, setProjectManagerId] = useState('');
   const [users, setUsers] = useState<any[]>([]);
@@ -178,6 +181,8 @@ export default function Projects() {
     setSelectedProject(null);
     setProjectName('');
     setProjectAddress('');
+    setProjectLat('');
+    setProjectLng('');
     setBaseCode('');
     setProjectManagerId('');
     setSelectedPredefinedCodes([]);
@@ -188,6 +193,8 @@ export default function Projects() {
     setSelectedProject(project);
     setProjectName(project.name);
     setProjectAddress(project.address || '');
+    setProjectLat(project.latitude !== undefined && project.latitude !== null ? String(project.latitude) : '');
+    setProjectLng(project.longitude !== undefined && project.longitude !== null ? String(project.longitude) : '');
     setBaseCode(project.baseCode || '');
     setProjectManagerId(project.projectManagerId || '');
     setIsEditing(true);
@@ -202,6 +209,34 @@ export default function Projects() {
     );
     const snap = await getDocs(q);
     setSelectedPredefinedCodes(snap.docs.map(d => ({ code: d.get('code'), name: d.get('name') })));
+  };
+
+  const handleGeocode = async () => {
+    if (!projectAddress.trim()) {
+      toast.error('Введите адрес для автоматического определения координат');
+      return;
+    }
+    setIsGeocoding(true);
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(projectAddress)}&limit=1`, {
+        headers: {
+          'Accept-Language': 'ru'
+        }
+      });
+      const data = await res.json();
+      if (data && data.length > 0) {
+        setProjectLat(parseFloat(data[0].lat).toFixed(6));
+        setProjectLng(parseFloat(data[0].lon).toFixed(6));
+        toast.success(`Координаты определены: ${parseFloat(data[0].lat).toFixed(4)}, ${parseFloat(data[0].lon).toFixed(4)}`);
+      } else {
+        toast.error('Адрес не найден. Введите координаты вручную.');
+      }
+    } catch (err: any) {
+      console.error(err);
+      toast.error('Ошибка геокодирования. Введите координаты вручную.');
+    } finally {
+      setIsGeocoding(false);
+    }
   };
 
   const handleSave = async () => {
@@ -219,6 +254,8 @@ export default function Projects() {
         await updateDoc(doc(db, 'projects', selectedProject.id), {
           name: projectName,
           address: projectAddress,
+          latitude: projectLat ? Number(projectLat) : null,
+          longitude: projectLng ? Number(projectLng) : null,
           baseCode: baseCode,
           projectManagerId: projectManagerId
         });
@@ -248,6 +285,8 @@ export default function Projects() {
         const projectRef = await addDoc(collection(db, 'projects'), {
           name: projectName,
           address: projectAddress,
+          latitude: projectLat ? Number(projectLat) : null,
+          longitude: projectLng ? Number(projectLng) : null,
           baseCode: baseCode,
           projectManagerId: projectManagerId,
           companyId: targetCompId,
@@ -325,12 +364,36 @@ export default function Projects() {
                 onChange={e => setProjectName(e.target.value)} 
                 className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all font-bold shadow-inner"
               />
-              <input 
-                placeholder="Адрес" 
-                value={projectAddress} 
-                onChange={e => setProjectAddress(e.target.value)} 
-                className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner"
-              />
+              <div className="relative flex items-center">
+                <input 
+                  placeholder="Адрес" 
+                  value={projectAddress} 
+                  onChange={e => setProjectAddress(e.target.value)} 
+                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 pr-36 outline-none transition-all text-sm shadow-inner"
+                />
+                <button
+                  type="button"
+                  onClick={handleGeocode}
+                  disabled={isGeocoding}
+                  className="absolute right-2 top-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs px-2.5 py-1.5 rounded-lg transition-all"
+                >
+                  {isGeocoding ? 'Поиск...' : 'Определить'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input 
+                  placeholder="Широта (Lat)" 
+                  value={projectLat} 
+                  onChange={e => setProjectLat(e.target.value)} 
+                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner font-mono"
+                />
+                <input 
+                  placeholder="Долгота (Lng)" 
+                  value={projectLng} 
+                  onChange={e => setProjectLng(e.target.value)} 
+                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner font-mono"
+                />
+              </div>
               <input 
                 placeholder="Базовый шифр (опционально)" 
                 value={baseCode} 
@@ -372,6 +435,11 @@ export default function Projects() {
                 <div>
                   <p className="font-bold text-lg text-slate-900 dark:text-white leading-tight">{p.name}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{p.address || 'Адрес не указан'}</p>
+                  {p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null && (
+                    <span className="inline-block mt-1 text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded font-mono select-all">
+                      {p.latitude.toFixed(5)}, {p.longitude.toFixed(5)}
+                    </span>
+                  )}
                   {p.projectManagerId && (
                     <p className="text-[10px] text-primary-600 dark:text-primary-500 mt-2 font-black uppercase tracking-widest">
                       РП: {users.find(u => u.id === p.projectManagerId)?.fullName || 'Удален'}

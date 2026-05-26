@@ -23,6 +23,10 @@ service cloud.firestore {
       return userExists() && (getUserData().get('role', 'none') == 'admin' || getUserData().get('role', 'none') == 'super_admin');
     }
 
+    function isSuperAdmin() {
+      return userExists() && getUserData().get('role', 'none') == 'super_admin';
+    }
+
     function belongsToCompany(data) { 
       return isSignedIn() && data.get('companyId', 'none') == getCompanyId(); 
     }
@@ -50,33 +54,33 @@ service cloud.firestore {
     // Rule for Projects, Budget Codes, Suppliers
     match /projects/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow create: if isSignedIn() && belongsToCompany(request.resource.data);
+      allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow delete: if isAdmin();
     }
     match /budget_codes/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow create: if isSignedIn() && belongsToCompany(request.resource.data);
+      allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow delete: if isAdmin();
     }
     match /suppliers/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow create: if isSignedIn() && belongsToCompany(request.resource.data);
+      allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow delete: if isAdmin();
     }
 
     match /internal_companies/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow create: if isSignedIn() && belongsToCompany(request.resource.data);
+      allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow delete: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
     }
 
     match /contractors/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow create: if isSignedIn() && belongsToCompany(request.resource.data);
+      allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow delete: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
     }
@@ -90,7 +94,7 @@ service cloud.firestore {
     // Requests
     match /requests/{requestId} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow create: if isSignedIn() && belongsToCompany(request.resource.data);
+      allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow delete: if isAdmin() || (isSignedIn() && belongsToCompany(resource.data) && resource.data.status == 'draft');
 
@@ -104,7 +108,7 @@ service cloud.firestore {
     match /notifications/{id} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow update: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create: if isSignedIn() && belongsToCompany(request.resource.data);
+      allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
     }
   }
