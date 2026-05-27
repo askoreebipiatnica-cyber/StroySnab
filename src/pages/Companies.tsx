@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import { db, auth } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
+import { useCompanies } from '../hooks/useCompanies';
 import { 
   Plus, 
   Trash2, 
@@ -35,6 +36,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import * as XLSX from 'xlsx';
+import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 
 // Firestore error profiling as requested by security skill
 enum OperationType {
@@ -85,17 +87,18 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 
 export default function Companies() {
   const { profile, selectedCompanyId } = useAuth();
+  const {
+    internalCompanies,
+    contractors,
+    projects,
+    allBudgetCodes,
+    companiesLoading,
+    loadAllData,
+  } = useCompanies();
   
   // Tab states
   const [activeTab, setActiveTab] = useState<'internal' | 'contractor'>('internal');
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
-
-  // Data lists
-  const [internalCompanies, setInternalCompanies] = useState<any[]>([]);
-  const [contractors, setContractors] = useState<any[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [allBudgetCodes, setAllBudgetCodes] = useState<any[]>([]);
 
   // Modals visibility
   const [isInternalModalOpen, setIsInternalModalOpen] = useState(false);
@@ -178,69 +181,16 @@ export default function Companies() {
 
   // UI state
   const [expandedContractorCard, setExpandedContractorCard] = useState<string | null>(null);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [contractorToDelete, setContractorToDelete] = useState<any>(null);
 
   useEffect(() => {
     if (profile) {
       if (profile.role !== 'admin' && profile.role !== 'super_admin') {
         setActiveTab('contractor');
       }
-      loadAllData();
     }
-  }, [profile, selectedCompanyId]);
-
-  const loadAllData = async () => {
-    if (!profile) return;
-    setLoading(true);
-    const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
-    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    try {
-      // 1. Load internal companies
-      const qInternal = isSuperWithAll
-        ? query(collection(db, 'internal_companies'))
-        : query(
-            collection(db, 'internal_companies'), 
-            where('companyId', '==', targetCompId)
-          );
-      const snapInternal = await getDocs(qInternal);
-      setInternalCompanies(snapInternal.docs.map(d => ({ id: d.id, ...d.data() })));
-
-      // 2. Load Contractors
-      const qContractor = isSuperWithAll
-        ? query(collection(db, 'contractors'))
-        : query(
-            collection(db, 'contractors'), 
-            where('companyId', '==', targetCompId)
-          );
-      const snapContractor = await getDocs(qContractor);
-      setContractors(snapContractor.docs.map(d => ({ id: d.id, ...d.data() })));
-
-      // 3. Load Projects (for bindings)
-      const qProject = isSuperWithAll
-        ? query(collection(db, 'projects'))
-        : query(
-            collection(db, 'projects'), 
-            where('companyId', '==', targetCompId)
-          );
-      const snapProject = await getDocs(qProject);
-      setProjects(snapProject.docs.map(d => ({ id: d.id, ...d.data() })));
-
-      // 4. Load Budget Codes (for performed systems mapping)
-      const qBudgetCodes = isSuperWithAll
-        ? query(collection(db, 'budget_codes'))
-        : query(
-            collection(db, 'budget_codes'),
-            where('companyId', '==', targetCompId)
-          );
-      const snapBudgetCodes = await getDocs(qBudgetCodes);
-      setAllBudgetCodes(snapBudgetCodes.docs.map(d => ({ id: d.id, ...d.data() })));
-
-    } catch (err) {
-      console.error(err);
-      toast.error('Ошибка загрузки данных');
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [profile]);
 
   // --- Internal Company Actions ---
   const saveInternalCompany = async (e: React.FormEvent) => {
@@ -282,7 +232,6 @@ export default function Companies() {
   };
 
   const deleteInternalCompany = async (id: string, name: string) => {
-    if (!window.confirm(`Удалить внутреннюю организацию "${name}"?`)) return;
     try {
       await deleteDoc(doc(db, 'internal_companies', id));
       toast.success('Организация удалена');
@@ -362,20 +311,8 @@ export default function Companies() {
   };
 
   const deleteContractor = async (id: string, name: string) => {
-    if (!window.confirm(`Вы уверены, что хотите удалить и архивировать подрядчика "${name}"?`)) return;
     try {
-      const idToken = await auth.currentUser?.getIdToken();
-      const res = await fetch(`/api/contractors/${id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${idToken}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || `HTTP error! status: ${res.status}`);
-      }
+      await deleteDoc(doc(db, 'contractors', id));
       toast.success('Подрядчик удален');
       loadAllData();
     } catch (err: any) {
@@ -471,7 +408,6 @@ export default function Companies() {
   };
 
   const deleteEmployee = async (contractor: any, empId: string, empName: string) => {
-    if (!window.confirm(`Удалить представителя "${empName}"?`)) return;
     try {
       const currentEmployees = contractor.employees || [];
       const updatedEmployees = currentEmployees.filter((emp: any) => emp.id !== empId);
@@ -762,10 +698,36 @@ export default function Companies() {
       </div>
 
       {/* TAB CONTENT CARDS */}
-      {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center space-y-3">
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-900"></div>
-          <span className="text-sm font-bold text-slate-400">Загрузка карточек...</span>
+      {companiesLoading ? (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded-md w-64 animate-pulse" />
+            <div className="h-8 bg-slate-200 dark:bg-slate-800 rounded-xl w-36 animate-pulse" />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {[1, 2, 3].map((n) => (
+              <div 
+                key={n} 
+                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm flex flex-col justify-between relative space-y-5 animate-pulse"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-4 mb-3">
+                    <div className="w-10 h-10 bg-slate-100 dark:bg-slate-800 rounded-xl" />
+                    <div className="flex gap-2">
+                      <div className="w-6 h-6 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                      <div className="w-6 h-6 bg-slate-100 dark:bg-slate-800 rounded-full" />
+                    </div>
+                  </div>
+                  <div className="h-5 bg-slate-250 dark:bg-slate-800 rounded-md w-3/4 mb-3" />
+                  <div className="h-3 bg-slate-150 dark:bg-slate-800/80 rounded-md w-1/2" />
+                </div>
+                <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                  <div className="h-3 bg-slate-100 dark:bg-slate-800/45 rounded-md w-1/3" />
+                  <div className="h-12 bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : (activeTab === 'internal' && (profile?.role === 'admin' || profile?.role === 'super_admin')) ? (
         
@@ -809,13 +771,15 @@ export default function Companies() {
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
-                        <button 
-                          onClick={() => deleteInternalCompany(comp.id, comp.name)}
-                          className="p-1.5 text-slate-400 hover:text-red-500 transition-colors"
-                          title="Удалить"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                          <button 
+                            onClick={() => deleteInternalCompany(comp.id, comp.name)}
+                            className="p-1.5 text-slate-400 hover:text-red-500 transition-colors"
+                            title="Удалить"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1029,13 +993,15 @@ export default function Companies() {
                           <Pencil className="w-4 h-4" />
                         </button>
 
-                        <button 
-                          onClick={() => deleteContractor(comp.id, comp.name)}
-                          className="p-2.5 bg-slate-50 dark:bg-slate-800 hover:bg-rose-50 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 transition-all cursor-pointer min-h-[40px] flex items-center justify-center"
-                          title="Удалить подрядчика"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                          <button 
+                            onClick={() => deleteContractor(comp.id, comp.name)}
+                            className="p-2.5 bg-slate-50 dark:bg-slate-800 hover:bg-rose-50 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 transition-all cursor-pointer min-h-[40px] flex items-center justify-center"
+                            title="Удалить подрядчика"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
 
                         <button 
                           onClick={() => setExpandedContractorCard(isExpanded ? null : comp.id)}
@@ -1100,16 +1066,18 @@ export default function Companies() {
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
-                                      <button 
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          deleteEmployee(comp, emp.id, emp.fullName);
-                                        }}
-                                        className="p-1 px-1.5 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-red-500 rounded-md transition-all border border-slate-100 dark:border-slate-700 shadow-sm cursor-pointer"
-                                        title="Удалить сотрудника"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
+                                      {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                                        <button 
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            deleteEmployee(comp, emp.id, emp.fullName);
+                                          }}
+                                          className="p-1 px-1.5 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-red-500 rounded-md transition-all border border-slate-100 dark:border-slate-700 shadow-sm cursor-pointer"
+                                          title="Удалить сотрудника"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
                                     </div>
                                   </div>
 
@@ -1705,6 +1673,8 @@ export default function Companies() {
           </div>
         </div>
       )}
+
+
 
     </div>
   );

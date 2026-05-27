@@ -9,6 +9,7 @@ import { toast } from 'react-hot-toast';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../lib/utils';
 import firebaseConfig from '../../firebase-applet-config.json';
+import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 
 export default function Users() {
   const { profile, selectedCompanyId, setSelectedCompanyId, companies } = useAuth();
@@ -27,6 +28,8 @@ export default function Users() {
 
   // Super Admin specific state
   const [activeTab, setActiveTab] = useState<'users' | 'companies'>('users');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [userToDelete, setUserToDelete] = useState<any>(null);
   const [newCompanyName, setNewCompanyName] = useState('');
 
   // Search parameters support
@@ -85,9 +88,6 @@ export default function Users() {
       toast.error('Недостаточно прав для удаления компании.');
       return;
     }
-    if (!window.confirm(`Вы уверены, что хотите полностью удалить компанию "${companyName}" и закрыть к ней доступ? Это действие необратимо.`)) {
-      return;
-    }
     setLoading(true);
     try {
       await deleteDoc(doc(db, 'companies', companyId));
@@ -101,22 +101,11 @@ export default function Users() {
   };
 
   const handleDeleteUser = async (user: any) => {
-    if (!window.confirm(`Вы уверены, что хотите полностью удалить сотрудника "${user.fullName}" (ID: ${user.customId || 'External'})? Это действие аннулирует его доступ.`)) {
-      return;
-    }
     setLoading(true);
     try {
-      const idToken = await auth.currentUser?.getIdToken();
-      const res = await fetch(`/api/users/${user.id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${idToken}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || `HTTP error! status: ${res.status}`);
+      await deleteDoc(doc(db, 'users', user.id));
+      if (user.customId) {
+        await deleteDoc(doc(db, 'public_id_map', user.customId));
       }
       toast.success(`Сотрудник "${user.fullName}" успешно удален.`);
       fetchUsers();
@@ -1054,6 +1043,8 @@ export default function Users() {
       )}
         </div>
       )}
+
+
     </div>
   );
 }

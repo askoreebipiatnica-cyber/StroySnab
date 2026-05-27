@@ -4,6 +4,7 @@ import { db, auth } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { Plus, Trash2, Truck, Phone, Hash, User } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 
 export default function Suppliers() {
   const { profile, selectedCompanyId } = useAuth();
@@ -13,6 +14,8 @@ export default function Suppliers() {
   const [newInn, setNewInn] = useState('');
   const [newManagerName, setNewManagerName] = useState('');
   const [newManagerPhone, setNewManagerPhone] = useState('');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [supplierToDelete, setSupplierToDelete] = useState<any>(null);
 
   const fetchSuppliers = async () => {
     if (!profile) return;
@@ -28,6 +31,16 @@ export default function Suppliers() {
   useEffect(() => {
     fetchSuppliers();
   }, [profile, selectedCompanyId]);
+
+  const handleDeleteSupplier = async (supplier: any) => {
+    try {
+      await deleteDoc(doc(db, 'suppliers', supplier.id));
+      toast.success(`Поставщик "${supplier.name}" успешно удален.`);
+      fetchSuppliers();
+    } catch (err: any) {
+      toast.error('Ошибка удаления поставщика: ' + err.message);
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -166,28 +179,9 @@ export default function Suppliers() {
 
             {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
               <button 
-                onClick={async (e) => {
+                onClick={(e) => {
                   e.stopPropagation();
-                  if (window.confirm(`Вы действительно хотите удалить поставщика "${s.name}"?`)) {
-                    try {
-                      const idToken = await auth.currentUser?.getIdToken();
-                      const res = await fetch(`/api/suppliers/${s.id}`, {
-                        method: 'DELETE',
-                        headers: {
-                          'Authorization': `Bearer ${idToken}`,
-                          'Content-Type': 'application/json'
-                        }
-                      });
-                      if (!res.ok) {
-                        const data = await res.json();
-                        throw new Error(data.error || `HTTP error! status: ${res.status}`);
-                      }
-                      toast.success(`Поставщик "${s.name}" успешно удален.`);
-                      fetchSuppliers();
-                    } catch (err: any) {
-                      toast.error('Ошибка удаления поставщика: ' + err.message);
-                    }
-                  }
+                  handleDeleteSupplier(s);
                 }} 
                 className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 bg-slate-50 hover:bg-red-50 dark:bg-slate-850 dark:hover:bg-red-950/25 border border-slate-100 dark:border-slate-755 rounded-lg transition-all cursor-pointer shadow-sm"
                 title="Удалить поставщика"

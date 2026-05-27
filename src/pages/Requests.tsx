@@ -26,6 +26,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import DeliveryModal from '../components/DeliveryModal';
 import ProcurementModal from '../components/ProcurementModal';
+import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 
 interface StatusBadgeProps {
   status: string;
@@ -107,57 +108,44 @@ export default function Requests() {
   const canDeleteRequest = (request: any) => {
     if (!profile) return false;
     if (profile.role === 'admin' || profile.role === 'super_admin') return true;
-    return request.authorId === profile.uid && request.status === 'draft';
+    return request.authorId === profile.uid || request.userId === profile.uid;
   };
 
-  const handleOpenDelete = (request: any) => {
-    setDeleteTargets([request]);
-    setDeleteConfirmOpen(true);
-  };
-
-  const handleBulkDeleteClick = () => {
-    const targets = requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r));
-    if (targets.length === 0) {
-      toast.error('Нет подходящих заявок для удаления');
-      return;
-    }
-    setDeleteTargets(targets);
-    setDeleteConfirmOpen(true);
-  };
-
-  const confirmDelete = async () => {
-    if (deleteTargets.length === 0) return;
-    const loadingToast = toast.loading(deleteTargets.length === 1 ? 'Удаление заявки...' : 'Массовое удаление заявок...');
+  const handleOpenDelete = async (request: any) => {
+    const loadingToast = toast.loading('Удаление заявки...');
     try {
-      const idToken = await auth.currentUser?.getIdToken();
-      const promises = deleteTargets.map(async (request) => {
-        const res = await fetch(`/api/requests/${request.id}`, {
-          method: 'DELETE',
-          headers: {
-            'Authorization': `Bearer ${idToken}`,
-            'Content-Type': 'application/json'
-          }
-        });
-        if (!res.ok) {
-          const data = await res.json();
-          throw new Error(data.error || `HTTP error! status: ${res.status}`);
-        }
-      });
-
-      await Promise.all(promises);
+      await deleteDoc(doc(db, 'requests', request.id));
       toast.dismiss(loadingToast);
-      toast.success(deleteTargets.length === 1 ? 'Заявка успешно удалена со всеми вложениями и шифрами!' : `Успешно удалено заявок: ${deleteTargets.length}!`);
-      
-      const deletedIds = deleteTargets.map(t => t.id);
-      setSelectedIds(prev => prev.filter(id => !deletedIds.includes(id)));
-      
-      setDeleteConfirmOpen(false);
-      setDeleteTargets([]);
+      toast.success('Заявка успешно удалена!');
+      setSelectedIds(prev => prev.filter(id => id !== request.id));
     } catch (error: any) {
       toast.dismiss(loadingToast);
       toast.error('Ошибка при удалении: ' + error.message);
     }
   };
+
+  const handleBulkDeleteClick = async () => {
+    const targets = requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r));
+    if (targets.length === 0) {
+      toast.error('Нет подходящих заявок для удаления');
+      return;
+    }
+    const loadingToast = toast.loading(`Удаление заявок... (${targets.length})`);
+    try {
+      const promises = targets.map((r) => deleteDoc(doc(db, 'requests', r.id)));
+      await Promise.all(promises);
+      toast.dismiss(loadingToast);
+      toast.success(`Успешно удалено заявок: ${targets.length}`);
+      
+      const deletedIds = targets.map(t => t.id);
+      setSelectedIds(prev => prev.filter(id => !deletedIds.includes(id)));
+    } catch (error: any) {
+      toast.dismiss(loadingToast);
+      toast.error('Ошибка при удалении: ' + error.message);
+    }
+  };
+
+  const confirmDelete = async () => {};
 
   // Delivery Modal State
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
@@ -1480,78 +1468,7 @@ export default function Requests() {
         )}
       </AnimatePresence>
 
-      {/* Confirm Delete Modal */}
-      <AnimatePresence>
-        {deleteConfirmOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => {
-                setDeleteConfirmOpen(false);
-                setDeleteTargets([]);
-              }}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm shadow-2xl"
-            />
-            
-            {/* Modal Box */}
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0, y: 15 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 15 }}
-              className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 overflow-hidden z-10"
-            >
-              <div className="flex items-start gap-4">
-                <div className="p-3 bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 rounded-xl shrink-0">
-                  <Trash2 className="w-6 h-6" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-wider mb-2">
-                    Подтверждение удаления
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
-                    Вы уверены, что хотите навсегда удалить <strong className="font-extrabold text-red-600 dark:text-red-400">{deleteTargets.length}</strong> {deleteTargets.length === 1 ? 'выбранную заявку' : deleteTargets.length < 5 ? 'выбранные заявки' : 'выбранных заявок'}? Данное действие невозможно отменить!
-                  </p>
-                  
-                  {/* List of requests being deleted */}
-                  <div className="bg-slate-50 dark:bg-slate-800/40 rounded-xl p-3 max-h-40 overflow-y-auto mb-6 flex flex-col gap-2 border border-slate-100 dark:border-slate-800/60">
-                    {deleteTargets.map((req) => (
-                      <div key={req.id} className="flex justify-between items-center text-xs font-bold text-slate-700 dark:text-slate-300">
-                        <span className="truncate max-w-[70%]">#{req.number} {req.title || 'Без названия'}</span>
-                        <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-slate-200/60 dark:bg-slate-800 font-black tracking-wider shrink-0 ml-2">
-                          {statusLabels[req.status] || req.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
 
-                  <div className="flex gap-3 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeleteConfirmOpen(false);
-                        setDeleteTargets([]);
-                      }}
-                      className="px-4 py-2 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold uppercase tracking-wider rounded-lg transition-colors cursor-pointer"
-                    >
-                      Отмена
-                    </button>
-                    <button
-                      type="button"
-                      onClick={confirmDelete}
-                      className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors shadow-sm active:scale-95 cursor-pointer"
-                    >
-                      Удалить навсегда
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
 
       {/* Bulk Actions Floating Panel */}
       <AnimatePresence>

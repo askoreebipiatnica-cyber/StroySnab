@@ -383,8 +383,6 @@ export default function Analytics() {
       return;
     }
 
-    if (!confirm('Вы уверены, что хотите удалить этот документ?')) return;
-
     try {
       await deleteDoc(doc(db, `requests/${upd.requestId}/attachments`, upd.id));
       setAllUpds(prev => prev.filter(u => u.id !== upd.id));
