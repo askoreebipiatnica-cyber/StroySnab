@@ -100,6 +100,25 @@ export default function Users() {
     }
   };
 
+  const handleDeleteUser = async (user: any) => {
+    if (!window.confirm(`Вы уверены, что хотите полностью удалить сотрудника "${user.fullName}" (ID: ${user.customId || 'External'})? Это действие аннулирует его доступ.`)) {
+      return;
+    }
+    setLoading(true);
+    try {
+      await deleteDoc(doc(db, 'users', user.id));
+      if (user.customId) {
+        await deleteDoc(doc(db, 'public_id_map', user.customId));
+      }
+      toast.success(`Сотрудник "${user.fullName}" успешно удален.`);
+      fetchUsers();
+    } catch (err: any) {
+      toast.error('Ошибка удаления сотрудника: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const fetchUsers = async () => {
     if (!profile) return;
     const isSuper = profile.role === 'super_admin';
@@ -911,13 +930,24 @@ export default function Users() {
                   <h3 className="font-extrabold text-[14px] text-slate-900 dark:text-white truncate uppercase tracking-tight leading-snug" title={u.fullName}>
                     {u.fullName}
                   </h3>
-                  <button 
-                    onClick={() => startEditing(u)}
-                    className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-all shrink-0"
-                    title="Редактировать"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button 
+                      onClick={() => startEditing(u)}
+                      className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-all"
+                      title="Редактировать"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                      <button 
+                        onClick={() => handleDeleteUser(u)}
+                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all cursor-pointer"
+                        title="Удалить сотрудника"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="flex flex-col gap-0.5 mt-0.5">
                   <p className="text-[10px] text-slate-400 dark:text-slate-500 flex items-center gap-1 font-mono font-bold leading-none">

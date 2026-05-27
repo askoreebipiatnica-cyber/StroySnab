@@ -129,10 +129,35 @@ export default function Requests() {
     if (deleteTargets.length === 0) return;
     const loadingToast = toast.loading(deleteTargets.length === 1 ? 'Удаление заявки...' : 'Массовое удаление заявок...');
     try {
-      const promises = deleteTargets.map(request => deleteDoc(doc(db, 'requests', request.id)));
+      const promises = deleteTargets.map(async (request) => {
+        // 1. Delete items subcollection
+        const itemsSnap = await getDocs(collection(db, `requests/${request.id}/items`));
+        if (!itemsSnap.empty) {
+          const itemsPromises = itemsSnap.docs.map(d => deleteDoc(d.ref));
+          await Promise.all(itemsPromises);
+        }
+
+        // 2. Delete logs subcollection
+        const logsSnap = await getDocs(collection(db, `requests/${request.id}/logs`));
+        if (!logsSnap.empty) {
+          const logsPromises = logsSnap.docs.map(d => deleteDoc(d.ref));
+          await Promise.all(logsPromises);
+        }
+
+        // 3. Delete attachments subcollection
+        const attsSnap = await getDocs(collection(db, `requests/${request.id}/attachments`));
+        if (!attsSnap.empty) {
+          const attsPromises = attsSnap.docs.map(d => deleteDoc(d.ref));
+          await Promise.all(attsPromises);
+        }
+
+        // 4. Delete the parent request document
+        await deleteDoc(doc(db, 'requests', request.id));
+      });
+
       await Promise.all(promises);
       toast.dismiss(loadingToast);
-      toast.success(deleteTargets.length === 1 ? 'Заявка успешно удалена!' : `Успешно удалено заявок: ${deleteTargets.length}!`);
+      toast.success(deleteTargets.length === 1 ? 'Заявка успешно удалена со всеми вложениями и шифрами!' : `Успешно удалено заявок: ${deleteTargets.length}!`);
       
       const deletedIds = deleteTargets.map(t => t.id);
       setSelectedIds(prev => prev.filter(id => !deletedIds.includes(id)));

@@ -166,15 +166,22 @@ export default function Suppliers() {
 
             {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
               <button 
-                onClick={async () => {
-                  if (window.confirm('Удалить поставщика?')) {
-                    await deleteDoc(doc(db, 'suppliers', s.id));
-                    fetchSuppliers();
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  if (window.confirm(`Вы действительно хотите удалить поставщика "${s.name}"?`)) {
+                    try {
+                      await deleteDoc(doc(db, 'suppliers', s.id));
+                      toast.success(`Поставщик "${s.name}" успешно удален.`);
+                      fetchSuppliers();
+                    } catch (err: any) {
+                      toast.error('Ошибка удаления поставщика: ' + err.message);
+                    }
                   }
                 }} 
-                className="absolute top-4 right-4 p-2 text-slate-200 hover:text-red-500 dark:hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
+                className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 bg-slate-50 hover:bg-red-50 dark:bg-slate-850 dark:hover:bg-red-950/25 border border-slate-100 dark:border-slate-755 rounded-lg transition-all cursor-pointer shadow-sm"
+                title="Удалить поставщика"
               >
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
