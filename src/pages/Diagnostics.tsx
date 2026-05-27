@@ -191,6 +191,83 @@ export default function Diagnostics() {
     toast.success('Ручные интерактивные счетчики сброшены');
   };
 
+  const [backupLoading, setBackupLoading] = useState(false);
+
+  const downloadDatabaseBackup = async () => {
+    if (backupLoading) return;
+    setBackupLoading(true);
+    const loadingToast = toast.loading('Формирование бэкапа базы данных коллекции за коллекцией...');
+    
+    try {
+      const collections = [
+        'notifications',
+        'companies',
+        'users',
+        'projects',
+        'requests',
+        'suppliers',
+        'budget_codes',
+        'internal_companies',
+        'contractors',
+        'public_id_map'
+      ];
+
+      const backupData: Record<string, any[]> = {};
+
+      for (const colName of collections) {
+        const snap = await getDocs(collection(db, colName));
+        backupData[colName] = [];
+
+        for (const docSnap of snap.docs) {
+          const data = docSnap.data();
+          const docItem: any = {
+            _id: docSnap.id,
+            _data: data,
+            _subcollections: {}
+          };
+
+          // Handle subcollections for 'requests'
+          if (colName === 'requests') {
+            const subcollections = ['items', 'logs', 'attachments'];
+            for (const subName of subcollections) {
+              const subSnap = await getDocs(collection(db, `requests/${docSnap.id}/${subName}`));
+              if (!subSnap.empty) {
+                docItem._subcollections[subName] = subSnap.docs.map(subDoc => ({
+                  _id: subDoc.id,
+                  _data: subDoc.data()
+                }));
+              }
+            }
+          }
+
+          backupData[colName].push(docItem);
+        }
+      }
+
+      // Format as stringified JSON and trigger download
+      const jsonString = JSON.stringify(backupData, null, 2);
+      const blob = new Blob([jsonString], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute('href', url);
+      downloadAnchor.setAttribute('download', `firestore_backup_${new Date().toISOString().split('T')[0]}.json`);
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+      URL.revokeObjectURL(url);
+
+      toast.dismiss(loadingToast);
+      toast.success('Бэкап базы данных успешно экспортирован и скачан в Загрузки!');
+    } catch (err: any) {
+      toast.dismiss(loadingToast);
+      console.error(err);
+      toast.error('Ошибка создания бэкапа: ' + err.message);
+    } finally {
+      setBackupLoading(false);
+    }
+  };
+
   const runAllTests = async () => {
     if (isRunning) return;
     setIsRunning(true);
@@ -488,11 +565,25 @@ export default function Diagnostics() {
             Автоматическая интерактивная проверка кнопок, связей, состояний БД и ролей авторизации <span className="font-extrabold text-slate-700 dark:text-slate-300">не менее 3-х раз подряд</span>.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
+          <button 
+            type="button"
+            onClick={downloadDatabaseBackup}
+            disabled={backupLoading}
+            className="px-6 py-3.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-800 dark:text-slate-100 font-extrabold rounded-2xl text-xs flex items-center justify-center gap-2 border border-slate-200 dark:border-slate-700 active:scale-95 transition-all cursor-pointer whitespace-nowrap self-stretch sm:self-auto uppercase tracking-wider"
+          >
+            {backupLoading ? (
+              <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-800 rounded-full animate-spin" />
+            ) : (
+              <FileText className="w-4 h-4" />
+            )}
+            Скачать бэкап БД (.json)
+          </button>
+          
           <button 
             onClick={runAllTests}
             disabled={isRunning}
-            className="px-6 py-3.5 bg-primary-900 hover:bg-primary-950 dark:bg-primary-700 dark:hover:bg-primary-600 disabled:bg-slate-300 text-white font-extrabold rounded-2xl text-xs flex items-center justify-center gap-2.5 shadow-lg shadow-primary-900/10 active:scale-95 transition-all cursor-pointer whitespace-nowrap self-stretch md:self-auto uppercase tracking-wider"
+            className="px-6 py-3.5 bg-primary-900 hover:bg-primary-950 dark:bg-primary-700 dark:hover:bg-primary-600 disabled:bg-slate-300 text-white font-extrabold rounded-2xl text-xs flex items-center justify-center gap-2.5 shadow-lg shadow-primary-900/10 active:scale-95 transition-all cursor-pointer whitespace-nowrap self-stretch sm:self-auto uppercase tracking-wider"
           >
             {isRunning ? (
               <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
