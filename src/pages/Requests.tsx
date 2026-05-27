@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { collection, query, where, getDocs, orderBy, doc, updateDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { Link } from 'react-router-dom';
 import { 
@@ -129,30 +129,19 @@ export default function Requests() {
     if (deleteTargets.length === 0) return;
     const loadingToast = toast.loading(deleteTargets.length === 1 ? 'Удаление заявки...' : 'Массовое удаление заявок...');
     try {
+      const idToken = await auth.currentUser?.getIdToken();
       const promises = deleteTargets.map(async (request) => {
-        // 1. Delete items subcollection
-        const itemsSnap = await getDocs(collection(db, `requests/${request.id}/items`));
-        if (!itemsSnap.empty) {
-          const itemsPromises = itemsSnap.docs.map(d => deleteDoc(d.ref));
-          await Promise.all(itemsPromises);
+        const res = await fetch(`/api/requests/${request.id}`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${idToken}`,
+            'Content-Type': 'application/json'
+          }
+        });
+        if (!res.ok) {
+          const data = await res.json();
+          throw new Error(data.error || `HTTP error! status: ${res.status}`);
         }
-
-        // 2. Delete logs subcollection
-        const logsSnap = await getDocs(collection(db, `requests/${request.id}/logs`));
-        if (!logsSnap.empty) {
-          const logsPromises = logsSnap.docs.map(d => deleteDoc(d.ref));
-          await Promise.all(logsPromises);
-        }
-
-        // 3. Delete attachments subcollection
-        const attsSnap = await getDocs(collection(db, `requests/${request.id}/attachments`));
-        if (!attsSnap.empty) {
-          const attsPromises = attsSnap.docs.map(d => deleteDoc(d.ref));
-          await Promise.all(attsPromises);
-        }
-
-        // 4. Delete the parent request document
-        await deleteDoc(doc(db, 'requests', request.id));
       });
 
       await Promise.all(promises);

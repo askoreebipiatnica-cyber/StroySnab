@@ -47,6 +47,7 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isSignedIn();
       allow update: if isSignedIn() && (isAdmin() || (userExists() && companyId == getCompanyId()));
+      allow delete: if isSignedIn() && isSuperAdmin();
     }
 
     // Rule for Users (Profile fetching needs to be safe for any authenticated user)
@@ -54,7 +55,7 @@ service cloud.firestore {
       allow read: if true; // 100% resilient against websocket authentication race conditions on initial load
       allow create: if isSignedIn() && (userId == request.auth.uid || isAdmin());
       allow update: if isSignedIn() && (userId == request.auth.uid || isAdmin());
-      allow delete: if isSignedIn() && isAdmin();
+      allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin());
     }
 
     // Rule for Projects, Budget Codes, Suppliers
@@ -62,33 +63,33 @@ service cloud.firestore {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow delete: if isAdmin();
+      allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin());
     }
     match /budget_codes/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow delete: if isAdmin();
+      allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin());
     }
     match /suppliers/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow delete: if isAdmin();
+      allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin() || resource.data.get('userId', 'none') == request.auth.uid || resource.data.get('authorId', 'none') == request.auth.uid);
     }
 
     match /internal_companies/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow delete: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
+      allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin() || belongsToCompany(resource.data));
     }
 
     match /contractors/{id} {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow delete: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
+      allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin() || resource.data.get('userId', 'none') == request.auth.uid || resource.data.get('authorId', 'none') == request.auth.uid);
     }
 
     // Rule for public ID mapping (login resolution)
@@ -102,7 +103,7 @@ service cloud.firestore {
       allow read: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
       allow create: if isSignedIn() && (belongsToCompany(request.resource.data) || isSuperAdmin());
       allow update: if isSignedIn() && (isAdmin() || belongsToCompany(resource.data));
-      allow delete: if isAdmin() || (isSignedIn() && belongsToCompany(resource.data) && resource.data.status == 'draft');
+      allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin() || resource.data.get('userId', 'none') == request.auth.uid || resource.data.get('authorId', 'none') == request.auth.uid);
 
       match /{allSubcollections=**} {
         allow read: if isSignedIn();

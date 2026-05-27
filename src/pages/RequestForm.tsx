@@ -958,7 +958,7 @@ export default function RequestForm() {
     columnHelper.display({
       id: 'actions',
       cell: ({ row }) => (
-        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-1 opacity-80 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
           {canEdit && (
             <>
               <button onClick={() => copyRow(row.index)} className="p-1 text-slate-400 hover:text-slate-900"><Copy className="w-4 h-4" /></button>
@@ -1498,7 +1498,7 @@ export default function RequestForm() {
                         <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase font-bold tracking-tighter">{(att.size / 1024).toFixed(1)} KB • {att.uploadedBy}</p>
                       </div>
                     </div>
-                    <button className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white opacity-0 group-hover:opacity-100 transition-all">
+                    <button className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white opacity-80 lg:opacity-0 lg:group-hover:opacity-100 transition-all">
                       <Download className="w-4 h-4" />
                     </button>
                   </div>

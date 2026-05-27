@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { Plus, Trash2, Truck, Phone, Hash, User } from 'lucide-react';
 import { toast } from 'react-hot-toast';
@@ -170,7 +170,18 @@ export default function Suppliers() {
                   e.stopPropagation();
                   if (window.confirm(`Вы действительно хотите удалить поставщика "${s.name}"?`)) {
                     try {
-                      await deleteDoc(doc(db, 'suppliers', s.id));
+                      const idToken = await auth.currentUser?.getIdToken();
+                      const res = await fetch(`/api/suppliers/${s.id}`, {
+                        method: 'DELETE',
+                        headers: {
+                          'Authorization': `Bearer ${idToken}`,
+                          'Content-Type': 'application/json'
+                        }
+                      });
+                      if (!res.ok) {
+                        const data = await res.json();
+                        throw new Error(data.error || `HTTP error! status: ${res.status}`);
+                      }
                       toast.success(`Поставщик "${s.name}" успешно удален.`);
                       fetchSuppliers();
                     } catch (err: any) {

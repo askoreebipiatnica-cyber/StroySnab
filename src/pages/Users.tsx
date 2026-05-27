@@ -2,7 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { collection, query, where, getDocs, updateDoc, doc, setDoc, orderBy, limit, deleteDoc } from 'firebase/firestore';
 import { initializeApp, getApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { db } from '../lib/firebase';
+import { db, auth } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Eye, EyeOff, Key, Phone, Briefcase, Pencil, Search, Trash2 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
@@ -106,9 +106,17 @@ export default function Users() {
     }
     setLoading(true);
     try {
-      await deleteDoc(doc(db, 'users', user.id));
-      if (user.customId) {
-        await deleteDoc(doc(db, 'public_id_map', user.customId));
+      const idToken = await auth.currentUser?.getIdToken();
+      const res = await fetch(`/api/users/${user.id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${idToken}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || `HTTP error! status: ${res.status}`);
       }
       toast.success(`Сотрудник "${user.fullName}" успешно удален.`);
       fetchUsers();

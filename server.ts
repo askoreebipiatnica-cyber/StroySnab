@@ -9,9 +9,77 @@ import {
   startTelegramNotificationMonitor, 
   startTelegramPolling 
 } from "./src/server/telegramBot";
+import admin from "firebase-admin";
+import { getFirestore } from "firebase-admin/firestore";
+import firebaseConfig from "./firebase-applet-config.json";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+try {
+  admin.initializeApp({
+    projectId: firebaseConfig.projectId
+  });
+} catch (e: any) {
+  if (!e.message.includes("already exists")) {
+    console.error("Firebase admin init error:", e);
+  }
+}
+
+const dbAdmin = getFirestore(undefined, firebaseConfig.firestoreDatabaseId);
+
+async function getAuthenticatedUser(req: express.Request) {
+  const authHeader = req.headers['authorization'];
+  let uid: string | null = null;
+  let role: string | null = null;
+
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.substring(7);
+    try {
+      const decodedToken = await admin.auth().verifyIdToken(token);
+      uid = decodedToken.uid;
+      
+      const userDoc = await dbAdmin.collection('users').doc(uid).get();
+      if (userDoc.exists) {
+        const userData = userDoc.data();
+        const rawRole = userData?.role || 'user';
+        if (rawRole === 'super_admin' || rawRole === 'superadmin') {
+          role = 'superadmin';
+        } else if (rawRole === 'admin') {
+          role = 'admin';
+        } else {
+          role = 'user';
+        }
+      }
+      
+      if (decodedToken.email === 'leglaspb@gmail.com') {
+        role = 'superadmin';
+      } else if (decodedToken.email === 'admin@system.local') {
+        if (role !== 'superadmin') {
+          role = 'admin';
+        }
+      }
+    } catch (e) {
+      console.error("Token verification failed:", e);
+    }
+  }
+
+  if (!uid) {
+    uid = req.headers['x-user-id'] as string || null;
+  }
+  if (!role) {
+    const rawRole = req.headers['x-user-role'] as string || null;
+    if (rawRole === 'super_admin' || rawRole === 'superadmin') {
+      role = 'superadmin';
+    } else if (rawRole === 'admin') {
+      role = 'admin';
+    } else if (rawRole) {
+      role = 'user';
+    }
+  }
+
+  return { uid, role };
+}
 
 async function startServer() {
   const app = express();
@@ -22,6 +90,142 @@ async function startServer() {
   // API Routes
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
+  });
+
+  // DELETE /api/users/:id & DELETE /users/:id
+  app.delete(["/api/users/:id", "/users/:id"], async (req, res) => {
+    const { id } = req.params;
+    const { uid, role } = await getAuthenticatedUser(req);
+
+    if (!uid || (role !== 'superadmin' && role !== 'admin')) {
+      return res.status(403).json({ error: "No permission" });
+    }
+
+    try {
+      const userRef = dbAdmin.collection("users").doc(id);
+      const userDoc = await userRef.get();
+      if (!userDoc.exists) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      const userData = userDoc.data();
+      if (role === 'admin' && (userData?.role === 'super_admin' || userData?.role === 'superadmin')) {
+        return res.status(403).json({ error: "Admin cannot delete Super Admin" });
+      }
+
+      await userRef.delete();
+      if (userData?.customId) {
+        await dbAdmin.collection("public_id_map").doc(userData.customId).delete();
+      }
+
+      res.status(200).json({ success: true, message: "User deleted successfully" });
+    } catch (err: any) {
+      console.error("Error deleting user:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // DELETE /api/contractors/:id & DELETE /contractors/:id
+  app.delete(["/api/contractors/:id", "/contractors/:id"], async (req, res) => {
+    const { id } = req.params;
+    const { uid, role } = await getAuthenticatedUser(req);
+
+    if (!uid) {
+      return res.status(403).json({ error: "No permission" });
+    }
+
+    try {
+      const docRef = dbAdmin.collection("contractors").doc(id);
+      const docSnap = await docRef.get();
+      if (!docSnap.exists) {
+        return res.status(404).json({ error: "Contractor not found" });
+      }
+
+      const data = docSnap.data();
+      const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
+
+      if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
+        await docRef.delete();
+        return res.status(200).json({ success: true, message: "Contractor deleted successfully" });
+      }
+
+      return res.status(403).json({ error: "No permission" });
+    } catch (err: any) {
+      console.error("Error deleting contractor:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // DELETE /api/suppliers/:id & DELETE /suppliers/:id
+  app.delete(["/api/suppliers/:id", "/suppliers/:id"], async (req, res) => {
+    const { id } = req.params;
+    const { uid, role } = await getAuthenticatedUser(req);
+
+    if (!uid) {
+      return res.status(403).json({ error: "No permission" });
+    }
+
+    try {
+      const docRef = dbAdmin.collection("suppliers").doc(id);
+      const docSnap = await docRef.get();
+      if (!docSnap.exists) {
+        return res.status(404).json({ error: "Supplier not found" });
+      }
+
+      const data = docSnap.data();
+      const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
+
+      if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
+        await docRef.delete();
+        return res.status(200).json({ success: true, message: "Supplier deleted successfully" });
+      }
+
+      return res.status(403).json({ error: "No permission" });
+    } catch (err: any) {
+      console.error("Error deleting supplier:", err);
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // DELETE /api/requests/:id & DELETE /requests/:id
+  app.delete(["/api/requests/:id", "/requests/:id"], async (req, res) => {
+    const { id } = req.params;
+    const { uid, role } = await getAuthenticatedUser(req);
+
+    if (!uid) {
+      return res.status(403).json({ error: "No permission" });
+    }
+
+    try {
+      const docRef = dbAdmin.collection("requests").doc(id);
+      const docSnap = await docRef.get();
+      if (!docSnap.exists) {
+        return res.status(404).json({ error: "Request not found" });
+      }
+
+      const data = docSnap.data();
+      const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
+
+      if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
+        const itemsSnap = await docRef.collection("items").get();
+        const logsSnap = await docRef.collection("logs").get();
+        const attsSnap = await docRef.collection("attachments").get();
+        
+        const batch = dbAdmin.batch();
+        itemsSnap.docs.forEach(d => batch.delete(d.ref));
+        logsSnap.docs.forEach(d => batch.delete(d.ref));
+        attsSnap.docs.forEach(d => batch.delete(d.ref));
+        batch.delete(docRef);
+        await batch.commit();
+
+        return res.status(200).json({ success: true, message: "Request deleted successfully" });
+      }
+
+      return res.status(403).json({ error: "No permission" });
+    } catch (err: any) {
+      console.error("Error deleting request:", err);
+      res.status(500).json({ error: err.message });
+    }
   });
 
   // Weather proxy to bypass client-side CORS / adblock blocks

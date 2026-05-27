@@ -58,8 +58,19 @@ interface FirestoreErrorInfo {
 }
 
 function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const message = error instanceof Error ? error.message : String(error);
+  
+  let userFriendlyMsg = 'Произошла ошибка при работе с базой данных';
+  if (message.includes('permission') || message.includes('Missing or insufficient permissions')) {
+    userFriendlyMsg = 'Недостаточно прав для выполнения этой операции';
+  } else {
+    userFriendlyMsg = `Ошибка: ${message}`;
+  }
+  
+  toast.error(userFriendlyMsg);
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: message,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -353,11 +364,22 @@ export default function Companies() {
   const deleteContractor = async (id: string, name: string) => {
     if (!window.confirm(`Вы уверены, что хотите удалить и архивировать подрядчика "${name}"?`)) return;
     try {
-      await deleteDoc(doc(db, 'contractors', id));
+      const idToken = await auth.currentUser?.getIdToken();
+      const res = await fetch(`/api/contractors/${id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${idToken}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || `HTTP error! status: ${res.status}`);
+      }
       toast.success('Подрядчик удален');
       loadAllData();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `contractors/${id}`);
+    } catch (err: any) {
+      toast.error('Ошибка удаления: ' + err.message);
     }
   };
 
@@ -1067,17 +1089,23 @@ export default function Companies() {
                                       )}
                                     </div>
 
-                                    <div className="flex items-center gap-1 opacity-10 lg:opacity-0 group-hover/emp:opacity-100 transition-all">
+                                    <div className="flex items-center gap-1 opacity-80 lg:opacity-0 lg:group-hover/emp:opacity-100 transition-all">
                                       <button 
-                                        onClick={() => handleEditEmployeeClick(comp, emp)}
-                                        className="p-1 px-1.5 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-md transition-all border border-slate-100 dark:border-slate-700 shadow-sm"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleEditEmployeeClick(comp, emp);
+                                        }}
+                                        className="p-1 px-1.5 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-md transition-all border border-slate-100 dark:border-slate-700 shadow-sm cursor-pointer"
                                         title="Редактировать сотрудника"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
                                       <button 
-                                        onClick={() => deleteEmployee(comp, emp.id, emp.fullName)}
-                                        className="p-1 px-1.5 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-red-500 rounded-md transition-all border border-slate-100 dark:border-slate-700 shadow-sm"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          deleteEmployee(comp, emp.id, emp.fullName);
+                                        }}
+                                        className="p-1 px-1.5 bg-slate-50 dark:bg-slate-800 text-slate-400 hover:text-red-500 rounded-md transition-all border border-slate-100 dark:border-slate-700 shadow-sm cursor-pointer"
                                         title="Удалить сотрудника"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
