@@ -382,12 +382,27 @@ export default function RequestForm() {
         // Generate request number for NEW requests
         if (!id || id === 'new') {
           const fetchNextNumber = async () => {
-             const q = query(collection(db, 'requests'), where('companyId', '==', activeCompId));
-             const snap = await getCountFromServer(q);
-             const count = snap.data().count + 1;
-             const prefix = p.name.charAt(0).toUpperCase();
-             const paddedNumber = count.toString().padStart(4, '0');
-             setRequestNumber(`${prefix}-${paddedNumber}`);
+             try {
+               if (!activeCompId) {
+                 console.warn("fetchNextNumber: activeCompId is missing, skipping");
+                 return;
+               }
+               const q = query(collection(db, 'requests'), where('companyId', '==', activeCompId));
+               const snap = await getCountFromServer(q);
+               const count = snap.data().count + 1;
+               const prefix = (p.name || 'З').charAt(0).toUpperCase();
+               const paddedNumber = count.toString().padStart(4, '0');
+               setRequestNumber(`${prefix}-${paddedNumber}`);
+             } catch (err: any) {
+               console.error("Error generating next request number:", err);
+               // Fallback: use prefix + date and random 3 digits as a temporary/safe unique number
+               const prefix = (p?.name || 'З').charAt(0).toUpperCase();
+               const randomPart = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+               const d = new Date();
+               const dateStr = `${d.getDate().toString().padStart(2, '0')}${randomPart}`;
+               setRequestNumber(`${prefix}-${dateStr}`);
+               toast.error('Не удалось автоматически получить порядковый номер. Создан надежный временный номер.');
+             }
           };
           fetchNextNumber();
         }
@@ -580,8 +595,17 @@ export default function RequestForm() {
     const pSelected = projects.find(pr => pr.id === projectId);
     const activeCompId = pSelected?.companyId || targetCompId;
 
+    let finalRequestNumber = requestNumber;
+    if (!finalRequestNumber && (!id || id === 'new')) {
+      const prefix = (pSelected?.name || 'З').charAt(0).toUpperCase();
+      const randomPart = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+      const d = new Date();
+      const dateStr = `${d.getDate().toString().padStart(2, '0')}${randomPart}`;
+      finalRequestNumber = `${prefix}-${dateStr}`;
+    }
+
     const requestData = {
-      number: requestNumber,
+      number: finalRequestNumber,
       date: new Date().toISOString(),
       authorId: id && id !== 'new' && authorId ? authorId : profile.uid,
       authorName: id && id !== 'new' && authorName ? authorName : profile.fullName,

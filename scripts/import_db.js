@@ -33,25 +33,46 @@ const db = getFirestore(appAdmin);
 
 async function restore() {
   for (const [colName, docs] of Object.entries(backupData)) {
+    // 1. Guard against non-array metadata properties like "type", "version", etc.
+    if (!Array.isArray(docs)) {
+      console.log(`Пропуск не-коллекционного поля в бэкапе: "${colName}"`);
+      continue;
+    }
+
     console.log(`\nИмпорт коллекции: ${colName}...`);
+    let count = 0;
     
-    // Batch operations to increase speed
     for (const docItem of docs) {
+      if (!docItem || typeof docItem !== 'object') {
+        continue;
+      }
+
       const { _id, _data, _subcollections } = docItem;
+      
+      // 2. Guard against invalid doc format or missing ID
+      if (!_id || typeof _id !== 'string' || !_data) {
+        console.warn(`[Предупреждение] Пропущен невалидный документ в коллекции "${colName}":`, docItem);
+        continue;
+      }
+
       const docRef = db.collection(colName).doc(_id);
-      
       await docRef.set(_data);
+      count++;
       
-      // Restore subcollections if they exist (like items, logs, attachments)
-      if (_subcollections && Object.keys(_subcollections).length > 0) {
+      // 3. Robust guard to restore subcollections securely
+      if (_subcollections && typeof _subcollections === 'object' && Object.keys(_subcollections).length > 0) {
         for (const [subName, subDocs] of Object.entries(_subcollections)) {
+          if (!Array.isArray(subDocs)) continue;
+
           for (const subDoc of subDocs) {
-            await docRef.collection(subName).doc(subDoc._id).set(subDoc._data);
+            if (subDoc && typeof subDoc === 'object' && subDoc._id && typeof subDoc._id === 'string' && subDoc._data) {
+              await docRef.collection(subName).doc(subDoc._id).set(subDoc._data);
+            }
           }
         }
       }
     }
-    console.log(`Успешно импортировано документов в "${colName}": ${docs.length}`);
+    console.log(`Успешно импортировано документов в "${colName}": ${count}`);
   }
   console.log('\n--- ИМПОРТ ЗАВЕРШЕН УСПЕШНО! Все данные перенесены. ---');
 }

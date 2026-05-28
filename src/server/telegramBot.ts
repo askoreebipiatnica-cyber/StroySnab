@@ -13,8 +13,14 @@ import {
   addDoc, 
   onSnapshot, 
   deleteField,
-  setLogLevel
+  setLogLevel,
+  setDoc
 } from 'firebase/firestore';
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword
+} from 'firebase/auth';
 
 // Define Interface for Request
 interface DirectRequest {
@@ -47,7 +53,60 @@ try {
 // Initialize standard client app under name 'Backend' to safely isolate from main client environment
 const app = getApps().find(a => a.name === 'Backend') || initializeApp(firebaseConfig, 'Backend');
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const authInstance = getAuth(app);
 setLogLevel('error');
+
+export async function ensureBackendAuthenticated() {
+  const email = "telegram-bot-service@app.local";
+  const password = "TelegramBotServicePassword123#";
+
+  console.log("🔐 [Telegram Bot Backend] Аутентификация фоновой службы...");
+
+  try {
+    const userCredential = await signInWithEmailAndPassword(authInstance, email, password);
+    console.log("✅ [Telegram Bot Backend] Служба успешно авторизована!");
+
+    // Check if the user document exists in Firestore (in case it was deleted manually)
+    const uid = userCredential.user.uid;
+    const userDocRef = doc(db, 'users', uid);
+    const userDocSnap = await getDoc(userDocRef);
+    if (!userDocSnap.exists()) {
+      console.log("📝 [Telegram Bot Backend] Документ службы в Firestore отсутствует. Восстановление...");
+      await setDoc(userDocRef, {
+        email,
+        fullName: "Telegram Bot Service",
+        role: "super_admin",
+        companyId: "system",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      console.log("✅ [Telegram Bot Backend] Документ службы успешно восстановлен!");
+    }
+  } catch (error: any) {
+    if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') {
+      console.log("📝 [Telegram Bot Backend] Создание учетной записи службы...");
+      try {
+        const userCredential = await createUserWithEmailAndPassword(authInstance, email, password);
+        const uid = userCredential.user.uid;
+        
+        await setDoc(doc(db, 'users', uid), {
+          email,
+          fullName: "Telegram Bot Service",
+          role: "super_admin",
+          companyId: "system",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        });
+        
+        console.log("✅ [Telegram Bot Backend] Учетная запись службы успешно создана и назначен статус super_admin!");
+      } catch (createError: any) {
+        console.error("❌ [Telegram Bot Backend] Ошибка при создании записи службы:", createError);
+      }
+    } else {
+      console.error("❌ [Telegram Bot Backend] Ошибка авторизации:", error);
+    }
+  }
+}
 
 // In-memory cache for notified pending requests to avoid spamming alerts
 const notifiedStore = new Set<string>();
@@ -327,8 +386,10 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
 /**
  * Polling listener that alerts active managers when requests are pending approval
  */
-export function startTelegramNotificationMonitor() {
+export async function startTelegramNotificationMonitor() {
   console.log("⚡ [Telegram Bot Engine] Инициализация фоновой службы уведомлений...");
+  
+  await ensureBackendAuthenticated();
   
   // Real-time Firestore snapshot listener to identify pending requests automatically
   const pendingRequestsQuery = query(collection(db, 'requests'), where('status', '==', 'pending'));

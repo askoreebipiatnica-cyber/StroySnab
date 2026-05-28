@@ -329,7 +329,7 @@ export default function Login() {
             )}
 
             <div className="space-y-1">
-              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Имя или Почта</label>
+              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">ID</label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                 <input
@@ -338,7 +338,7 @@ export default function Login() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-400 focus:border-transparent outline-none transition-all"
-                  placeholder="admin или name@company.com"
+                  placeholder="ID или Почта"
                 />
               </div>
             </div>
