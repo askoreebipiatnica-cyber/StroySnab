@@ -28,7 +28,8 @@ import {
   Thermometer,
   TrendingUp,
   TrendingDown,
-  Coins
+  Coins,
+  ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'react-hot-toast';
@@ -77,26 +78,24 @@ export default function Dashboard() {
   const [pendingRequests, setPendingRequests] = useState<any[]>([]);
 
   // Weather & Exchange Rates states
-  const CITIES = [
-    { name: 'Москва', lat: 55.7558, lon: 37.6173 },
-    { name: 'Санкт-Петербург', lat: 59.9343, lon: 30.3351 },
-    { name: 'Краснодар', lat: 45.0355, lon: 38.9753 },
-    { name: 'Екатеринбург', lat: 56.8389, lon: 60.6057 },
-    { name: 'Новосибирск', lat: 55.0084, lon: 82.9357 },
-    { name: 'Сочи', lat: 43.5853, lon: 39.7203 },
-    { name: 'Казань', lat: 55.7887, lon: 49.1221 },
-    { name: 'Нижний Новгород', lat: 56.3269, lon: 44.0059 },
-    { name: 'Владивосток', lat: 43.1198, lon: 131.8869 },
-  ];
+  const [selectedProjectForWeather, setSelectedProjectForWeather] = useState<any | null>(null);
 
-  const [selectedCity, setSelectedCity] = useState(() => {
-    const saved = localStorage.getItem('dashboard_selected_weather_city');
-    if (saved) {
-      const matched = CITIES.find(c => c.name === saved);
-      if (matched) return matched;
-    }
-    return CITIES[0];
-  });
+  const activeWeatherLoc = selectedProjectForWeather 
+    ? { 
+        name: selectedProjectForWeather.name, 
+        lat: selectedProjectForWeather.lat !== undefined && selectedProjectForWeather.lat !== null 
+          ? Number(selectedProjectForWeather.lat) 
+          : (selectedProjectForWeather.latitude !== undefined && selectedProjectForWeather.latitude !== null 
+              ? Number(selectedProjectForWeather.latitude) 
+              : 59.9343),
+        lon: selectedProjectForWeather.lng !== undefined && selectedProjectForWeather.lng !== null 
+          ? Number(selectedProjectForWeather.lng) 
+          : (selectedProjectForWeather.longitude !== undefined && selectedProjectForWeather.longitude !== null 
+              ? Number(selectedProjectForWeather.longitude) 
+              : 30.3351)
+      }
+    : { name: 'Санкт-Петербург', lat: 59.9343, lon: 30.3351 };
+
   const [weather, setWeather] = useState<{ temp: number; wind: number; code: number } | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
 
@@ -109,7 +108,7 @@ export default function Dashboard() {
     const fetchWeather = async () => {
       setWeatherLoading(true);
       try {
-        const res = await fetch(`/api/weather?latitude=${selectedCity.lat}&longitude=${selectedCity.lon}`);
+        const res = await fetch(`/api/weather?latitude=${activeWeatherLoc.lat}&longitude=${activeWeatherLoc.lon}`);
         const data = await res.json();
         if (active && data && data.current_weather) {
           setWeather({
@@ -134,7 +133,7 @@ export default function Dashboard() {
     };
     fetchWeather();
     return () => { active = false; };
-  }, [selectedCity]);
+  }, [activeWeatherLoc.lat, activeWeatherLoc.lon]);
 
   // Fetch CBR rates via server proxy
   useEffect(() => {
@@ -535,31 +534,27 @@ export default function Dashboard() {
                   <Sun className="w-6 h-6 text-amber-500 animate-pulse" />
                 </div>
                 <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-sky-600 dark:text-sky-450 block mb-0.5">Условия на стройплощадках</span>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Погода на объекте</h3>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-sky-600 dark:text-sky-450 block mb-0.5">Погода по данным rp5.ru</span>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white truncate max-w-[210px]" title={activeWeatherLoc.name}>
+                    {activeWeatherLoc.name}
+                  </h3>
                 </div>
               </div>
               
-              {/* City Selection dropdown */}
-              <div className="relative shrink-0">
-                <select
-                  value={selectedCity.name}
-                  onChange={(e) => {
-                    const found = CITIES.find(c => c.name === e.target.value);
-                    if (found) {
-                      setSelectedCity(found);
-                      localStorage.setItem('dashboard_selected_weather_city', found.name);
-                    }
-                  }}
-                  className="bg-slate-150 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold py-2 px-3.5 pr-8 rounded-xl appearance-none outline-none border border-transparent focus:border-slate-300 dark:focus:border-slate-750 cursor-pointer transition-all"
+              {/* Dynamic location info badge + RP5 link */}
+              <div className="flex flex-col items-end gap-1.5 shrink-0 text-right">
+                <span className="text-[10px] bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-400 px-2.5 py-1 rounded-xl font-black uppercase tracking-wider">
+                  {selectedProjectForWeather ? '📍 Объект' : '🏙️ Общий (СПб)'}
+                </span>
+                <a 
+                  href={`https://rp5.ru/index.php?q=${encodeURIComponent(activeWeatherLoc.name)}`}
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-[10px] text-sky-600 hover:text-sky-800 dark:text-sky-400 dark:hover:text-sky-305 font-bold flex items-center gap-1 transition-all underline shrink-0 hover:scale-102"
+                  title="Открыть подробный прогноз погоды на rp5.ru"
                 >
-                  {CITIES.map(c => (
-                    <option key={c.name} value={c.name} className="dark:bg-slate-900">{c.name}</option>
-                  ))}
-                </select>
-                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-500">
-                  <span className="text-[9px]">▼</span>
-                </div>
+                  rp5.ru прогноз <ExternalLink className="w-2.5 h-2.5" />
+                </a>
               </div>
             </div>
 
@@ -587,7 +582,7 @@ export default function Dashboard() {
                     return (
                       <>
                         <div className="p-2.5 rounded-2xl mb-1.5 bg-white dark:bg-slate-800 shadow-md text-sky-500 border border-sky-100/60 dark:border-sky-900/20">
-                          <WeatherIcon className="w-5 h-5" />
+                           <WeatherIcon className="w-5 h-5" />
                         </div>
                         <span className="text-xs font-black uppercase text-sky-800 dark:text-sky-400 tracking-wider">
                           {info.text}
@@ -702,7 +697,13 @@ export default function Dashboard() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.22 }}
       >
-        <ProjectMap projects={projects} />
+        <ProjectMap 
+          projects={projects} 
+          selectedProjectId={selectedProjectForWeather ? selectedProjectForWeather.id : null}
+          onSelectProject={(proj) => {
+            setSelectedProjectForWeather(proj);
+          }}
+        />
       </motion.div>
 
       {/* Telegram Automation Hub (Dual Panel Layout) */}

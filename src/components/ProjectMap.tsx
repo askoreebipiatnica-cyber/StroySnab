@@ -3,13 +3,25 @@ import { MapPin, RefreshCw, Layers, Compass, ExternalLink } from 'lucide-react';
 
 interface ProjectMapProps {
   projects: any[];
+  selectedProjectId?: string | null;
+  onSelectProject?: (proj: any | null) => void;
 }
 
-export default function ProjectMap({ projects }: ProjectMapProps) {
+export default function ProjectMap({ projects, selectedProjectId: parentSelectedId, onSelectProject }: ProjectMapProps) {
   const mapRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [resolvedProjects, setResolvedProjects] = useState<any[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  
+  // Support both local and parent-controlled selection
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const selectedProjectId = parentSelectedId !== undefined ? parentSelectedId : localSelectedId;
+
+  const setSelectedProjectId = (id: string | null) => {
+    if (parentSelectedId === undefined) {
+      setLocalSelectedId(id);
+    }
+  };
+
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [mapTheme, setMapTheme] = useState<'light' | 'dark'>('light');
   const [ymapsReady, setYmapsReady] = useState(false);
@@ -149,12 +161,29 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
     }
   }, []);
 
+  // Clean teardown ONLY when component unmounts
+  useEffect(() => {
+    return () => {
+      if (mapRef.current) {
+        try {
+          mapRef.current.destroy();
+        } catch (err) {
+          console.error("Cleanup error for Yandex map:", err);
+        }
+        mapRef.current = null;
+        markersRef.current = {};
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const ymaps = (window as any).ymaps;
     if (!ymapsReady || !ymaps || !containerRef.current) return;
 
     // Filter projects that have actual coordinates
     const mapReadyProjects = resolvedProjects.filter(p => p.lat !== null && p.lng !== null);
+
+    let map = mapRef.current;
 
     // Default center coords (St. Petersburg or center of resolved projects)
     let centerLat = 59.9343;
@@ -169,27 +198,31 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
       initialZoom = mapReadyProjects.length === 1 ? 12 : 9;
     }
 
-    // Destroy old map instance if it exists
-    if (mapRef.current) {
+    // Initialize Map only if not yet created
+    if (!map) {
       try {
-        mapRef.current.destroy();
+        map = new ymaps.Map(containerRef.current, {
+          center: [centerLat, centerLng],
+          zoom: initialZoom,
+          controls: ['zoomControl', 'fullscreenControl', 'typeSelector'],
+          behaviors: ['default', 'scrollZoom']
+        });
+        mapRef.current = map;
+        setIsMapLoaded(true);
       } catch (err) {
-        console.error("Error destroying yandex map:", err);
+        console.error("Yandex map initialization failure:", err);
+        return;
       }
-      mapRef.current = null;
-      markersRef.current = {};
     }
 
-    // Create Map
-    try {
-      const map = new ymaps.Map(containerRef.current, {
-        center: [centerLat, centerLng],
-        zoom: initialZoom,
-        controls: ['zoomControl', 'fullscreenControl', 'typeSelector'],
-        behaviors: ['default', 'scrollZoom']
-      });
-      
-      mapRef.current = map;
+    // Always dynamically sync markers without recreating the Map instance
+    if (map) {
+      try {
+        map.geoObjects.removeAll();
+      } catch (err) {
+        console.error("Error clearing map geoObjects:", err);
+      }
+      markersRef.current = {};
 
       // Render Placemarks with Custom Styled Premium Options
       mapReadyProjects.forEach(proj => {
@@ -221,34 +254,24 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
 
         placemark.events.add('click', () => {
           setSelectedProjectId(proj.id);
+          if (onSelectProject) {
+            onSelectProject(proj);
+          }
         });
 
         map.geoObjects.add(placemark);
         markersRef.current[proj.id] = placemark;
       });
-
-      setIsMapLoaded(true);
-    } catch (err) {
-      console.error("Yandex map loading failure:", err);
     }
-
-    return () => {
-      if (mapRef.current) {
-        try {
-          mapRef.current.destroy();
-        } catch (err) {
-          console.error("Cleanup error for Yandex map:", err);
-        }
-        mapRef.current = null;
-        markersRef.current = {};
-      }
-    };
   }, [resolvedProjects, ymapsReady]);
 
   // Command map to focus and pan to specific project coordinates
   const handleSelectProject = (proj: any) => {
     if (proj.lat === null || proj.lng === null) return;
     setSelectedProjectId(proj.id);
+    if (onSelectProject) {
+      onSelectProject(proj);
+    }
 
     const ymaps = (window as any).ymaps;
     if (mapRef.current && ymaps) {
@@ -320,7 +343,24 @@ export default function ProjectMap({ projects }: ProjectMapProps) {
         <div className="lg:col-span-4 h-full flex flex-col justify-between bg-white dark:bg-slate-900 border dark:border-slate-850 rounded-2xl p-3 shadow-sm min-w-0">
           <div className="text-xs font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-3 px-1 flex items-center justify-between">
             <span>Список объектов</span>
-            <span className="font-bold lowercase">({resolvedProjects.length})</span>
+            {selectedProjectId ? (
+              <button 
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedProjectId(null);
+                  if (onSelectProject) onSelectProject(null);
+                  // Close balloon or reset zoom
+                  if (mapRef.current) {
+                    mapRef.current.balloon.close();
+                  }
+                }}
+                className="text-[10px] text-red-500 hover:text-red-655 dark:text-red-400 font-extrabold uppercase tracking-wider bg-red-50/50 dark:bg-red-950/25 px-2 py-0.5 rounded-md hover:scale-105 transition-all cursor-pointer"
+              >
+                Снять выбор ✕
+              </button>
+            ) : (
+              <span className="font-bold lowercase">({resolvedProjects.length})</span>
+            )}
           </div>
 
           <div className="space-y-2 overflow-y-auto flex-1 pr-1 custom-scrollbar max-h-[350px]">
