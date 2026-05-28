@@ -5,9 +5,8 @@ meta:
     version: 18
 
 build:
-  additionalCommands: npm run build   # если есть сборка, иначе удали эту строку
+  command: npm run build
 
 run:
-  command: npx tsx server.ts
+  command: npm start
   containerPort: 3000
-
