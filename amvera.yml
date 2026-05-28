@@ -1,0 +1,13 @@
+meta:
+  environment: node
+  toolchain:
+    name: npm
+    version: 18
+
+build:
+  additionalCommands: npm run build   # если есть сборка, иначе удали эту строку
+
+run:
+  command: npx tsx server.ts
+  containerPort: 3000
+
