@@ -19,8 +19,10 @@ import {
 import {
   getAuth,
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword
+  createUserWithEmailAndPassword,
+  signInWithCustomToken
 } from 'firebase/auth';
+import admin from 'firebase-admin';
 
 // Define Interface for Request
 interface DirectRequest {
@@ -57,14 +59,25 @@ const authInstance = getAuth(app);
 setLogLevel('error');
 
 export async function ensureBackendAuthenticated() {
-  const email = "telegram-bot-service@app.local";
-  const password = "TelegramBotServicePassword123#";
-
-  console.log("🔐 [Telegram Bot Backend] Аутентификация фоновой службы...");
+  console.log("🔐 [Telegram Bot Backend] Аутентификация фоновой службы через Custom Token...");
 
   try {
-    const userCredential = await signInWithEmailAndPassword(authInstance, email, password);
-    console.log("✅ [Telegram Bot Backend] Служба успешно авторизована!");
+    let adminApp: any;
+    try {
+      adminApp = admin.apps.length > 0 ? admin.apps[0] : admin.initializeApp({
+        projectId: firebaseConfig.projectId
+      });
+    } catch (e) {
+      adminApp = admin.app();
+    }
+
+    // Generate a secure custom authentication token on the backend
+    const customToken = await admin.auth(adminApp).createCustomToken("telegram-bot-uid-service", {
+      role: "super_admin"
+    });
+
+    const userCredential = await signInWithCustomToken(authInstance, customToken);
+    console.log("✅ [Telegram Bot Backend] Служба успешно авторизована через Custom Token!");
 
     // Check if the user document exists in Firestore (in case it was deleted manually)
     const uid = userCredential.user.uid;
@@ -73,7 +86,7 @@ export async function ensureBackendAuthenticated() {
     if (!userDocSnap.exists()) {
       console.log("📝 [Telegram Bot Backend] Документ службы в Firestore отсутствует. Восстановление...");
       await setDoc(userDocRef, {
-        email,
+        email: "telegram-bot-service@app.local",
         fullName: "Telegram Bot Service",
         role: "super_admin",
         companyId: "system",
@@ -83,28 +96,7 @@ export async function ensureBackendAuthenticated() {
       console.log("✅ [Telegram Bot Backend] Документ службы успешно восстановлен!");
     }
   } catch (error: any) {
-    if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') {
-      console.log("📝 [Telegram Bot Backend] Создание учетной записи службы...");
-      try {
-        const userCredential = await createUserWithEmailAndPassword(authInstance, email, password);
-        const uid = userCredential.user.uid;
-        
-        await setDoc(doc(db, 'users', uid), {
-          email,
-          fullName: "Telegram Bot Service",
-          role: "super_admin",
-          companyId: "system",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        });
-        
-        console.log("✅ [Telegram Bot Backend] Учетная запись службы успешно создана и назначен статус super_admin!");
-      } catch (createError: any) {
-        console.error("❌ [Telegram Bot Backend] Ошибка при создании записи службы:", createError);
-      }
-    } else {
-      console.error("❌ [Telegram Bot Backend] Ошибка авторизации:", error);
-    }
+    console.error("❌ [Telegram Bot Backend] Ошибка авторизации через Custom Token:", error);
   }
 }
 
@@ -344,9 +336,9 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
       };
     }
 
-    // Update Request status to 'working' if both are now approved
+    // Update Request status to 'approved' if both are now approved
     if (pmApproved && adminApproved) {
-      updateFields.status = 'working';
+      updateFields.status = 'approved';
     } else {
       updateFields.status = 'pending';
     }
@@ -355,7 +347,7 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
 
     // Notify author on status updates
     if (request.authorId) {
-      const finalStatusName = pmApproved && adminApproved ? 'В работе' : 'На согласовании (Админ)';
+      const finalStatusName = pmApproved && adminApproved ? 'Согласована' : 'На согласовании (Админ)';
       await addDoc(collection(db, 'notifications'), {
         userId: request.authorId,
         title: `Заявка №${request.requestNumber} согласована в Telegram`,

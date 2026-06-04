@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import ProjectMap from '../components/ProjectMap';
 import { collection, query, where, getDocs, updateDoc, doc, onSnapshot } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { 
   FileText, 
@@ -388,10 +388,14 @@ export default function Dashboard() {
     setIsTyping(true);
 
     try {
+      const token = await auth.currentUser?.getIdToken();
       // Send to server simulation API representation
       const res = await fetch('/api/telegram/simulate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({
           chatId: profile?.telegramChatId || '12345678',
           message: textToSend,
@@ -424,9 +428,13 @@ export default function Dashboard() {
   const handleSimulateApprovalAction = async (requestId: string, action: 'approve' | 'reject') => {
     const loadingToast = toast.loading('Обработка решения...');
     try {
+      const token = await auth.currentUser?.getIdToken();
       const res = await fetch('/api/telegram/simulate-action', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
         body: JSON.stringify({
           chatId: profile?.telegramChatId || '12345678',
           action,

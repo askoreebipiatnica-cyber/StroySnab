@@ -20,7 +20,7 @@ import {
   PackageCheck,
   Trash2
 } from 'lucide-react';
-import { formatDate } from '../lib/utils';
+import { formatDate, cn } from '../lib/utils';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
@@ -111,17 +111,12 @@ export default function Requests() {
     return request.authorId === profile.uid || request.userId === profile.uid;
   };
 
-  const handleOpenDelete = async (request: any) => {
-    const loadingToast = toast.loading('Удаление заявки...');
-    try {
-      await deleteDoc(doc(db, 'requests', request.id));
-      toast.dismiss(loadingToast);
-      toast.success('Заявка успешно удалена!');
-      setSelectedIds(prev => prev.filter(id => id !== request.id));
-    } catch (error: any) {
-      toast.dismiss(loadingToast);
-      toast.error('Ошибка при удалении: ' + error.message);
-    }
+  const [deleteRequestModalOpen, setDeleteRequestModalOpen] = useState(false);
+  const [requestToDelete, setRequestToDelete] = useState<any | null>(null);
+
+  const handleOpenDelete = (request: any) => {
+    setRequestToDelete(request);
+    setDeleteRequestModalOpen(true);
   };
 
   const handleBulkDeleteClick = async () => {
@@ -132,7 +127,19 @@ export default function Requests() {
     }
     const loadingToast = toast.loading(`Удаление заявок... (${targets.length})`);
     try {
-      const promises = targets.map((r) => deleteDoc(doc(db, 'requests', r.id)));
+      const token = await auth.currentUser?.getIdToken();
+      const promises = targets.map(async (r) => {
+        const res = await fetch(`/api/requests/${r.id}`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
+        });
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.error || `Ошибка при удалении заявки N ${r.requestNumber || r.id}`);
+        }
+      });
       await Promise.all(promises);
       toast.dismiss(loadingToast);
       toast.success(`Успешно удалено заявок: ${targets.length}`);
@@ -145,7 +152,31 @@ export default function Requests() {
     }
   };
 
-  const confirmDelete = async () => {};
+  const confirmDelete = async () => {
+    if (!requestToDelete) return;
+    const loadingToast = toast.loading('Удаление заявки...');
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch(`/api/requests/${requestToDelete.id}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.error || 'Ошибка при удалении');
+      }
+      toast.dismiss(loadingToast);
+      toast.success('Заявка успешно удалена!');
+      setSelectedIds(prev => prev.filter(id => id !== requestToDelete.id));
+    } catch (error: any) {
+      toast.dismiss(loadingToast);
+      toast.error('Ошибка при удалении: ' + error.message);
+    } finally {
+      setRequestToDelete(null);
+    }
+  };
 
   // Delivery Modal State
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
@@ -176,11 +207,14 @@ export default function Requests() {
     }
   };
 
+  const [expandedItemsRequestId, setExpandedItemsRequestId] = useState<string | null>(null);
+
   const fetchItems = async (requestId: string) => {
     setItemsLoading(true);
     try {
       const snap = await getDocs(collection(db, `requests/${requestId}/items`));
       setExpandedItems(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setExpandedItemsRequestId(requestId);
     } catch (e) {
       console.error(e);
     } finally {
@@ -192,7 +226,10 @@ export default function Requests() {
     if (expandedId === requestId) {
       setExpandedId(null);
       setExpandedItems([]);
+      setExpandedItemsRequestId(null);
     } else {
+      setExpandedItems([]);
+      setExpandedItemsRequestId(null);
       setExpandedId(requestId);
       fetchItems(requestId);
     }
@@ -672,7 +709,8 @@ export default function Requests() {
         // Safe dynamic height calculation for mobile rows
         const baseMobileHeight = 165 + (request.deliveryDate ? 16 : 0) + ((request.procurementUserName || request.workingByName) ? 16 : 0);
         if (expandedId === request.id) {
-          const expandedHeight = itemsLoading 
+          const isCurrentRequestItems = expandedItemsRequestId === request.id;
+          const expandedHeight = (itemsLoading || !isCurrentRequestItems)
             ? 80 
             : (expandedItems.length > 0 ? expandedItems.length * 56 + 90 : 80);
           return baseMobileHeight + expandedHeight;
@@ -682,14 +720,15 @@ export default function Requests() {
       const baseHeight = request.deliveryDate ? 92 : 84;
       if (expandedId === request.id) {
         // Safe dynamic height calculation for expanded row
-        const expandedHeight = itemsLoading 
+        const isCurrentRequestItems = expandedItemsRequestId === request.id;
+        const expandedHeight = (itemsLoading || !isCurrentRequestItems)
           ? 80 
           : (expandedItems.length > 0 ? expandedItems.length * 60 + 90 : 80);
         return baseHeight + expandedHeight;
       }
       return baseHeight; // Standard row height on desktop
     });
-  }, [filteredRequests, expandedId, expandedItems, itemsLoading, isMobile]);
+  }, [filteredRequests, expandedId, expandedItems, expandedItemsRequestId, itemsLoading, isMobile]);
 
   const { offsets, totalHeight } = useMemo(() => {
     const offsets: number[] = [];
@@ -1395,6 +1434,17 @@ export default function Requests() {
         />
       )}
 
+      <DeleteConfirmationModal
+        isOpen={deleteRequestModalOpen}
+        onClose={() => {
+          setDeleteRequestModalOpen(false);
+          setRequestToDelete(null);
+        }}
+        onConfirm={confirmDelete}
+        entityName={requestToDelete?.requestTitle || 'Без названия'}
+        entityTypeLabel="заявку"
+      />
+
       {/* Confirm Bulk Reject Modal */}
       <AnimatePresence>
         {rejectConfirmOpen && (
@@ -1569,6 +1619,5 @@ export default function Requests() {
   );
 }
 
-function cn(...inputs: any[]) {
-  return inputs.filter(Boolean).join(' ');
-}
+
+

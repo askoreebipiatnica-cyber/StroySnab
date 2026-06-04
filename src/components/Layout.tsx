@@ -35,6 +35,19 @@ export default function Layout() {
   const navigate = useNavigate();
 
   const handleLogout = () => {
+    // Clear all cached database objects from localStorage to prevent PII/sensitive data leaks
+    Object.keys(localStorage).forEach(key => {
+      if (
+        key.startsWith('projects_') || 
+        key.startsWith('requests_') || 
+        key.startsWith('users_') || 
+        key.startsWith('stats_') || 
+        key.startsWith('pending_') || 
+        key === 'super_admin_selected_company'
+      ) {
+        localStorage.removeItem(key);
+      }
+    });
     auth.signOut().then(() => navigate('/login'));
   };
 

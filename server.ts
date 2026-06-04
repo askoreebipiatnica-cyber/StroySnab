@@ -53,59 +53,18 @@ async function getAuthenticatedUser(req: express.Request) {
         } else {
           role = 'user';
         }
-      }
-      
-      if (decodedToken.email === 'leglaspb@gmail.com') {
-        role = 'superadmin';
-      } else if (decodedToken.email === 'admin@system.local') {
-        if (role !== 'superadmin') {
-          role = 'admin';
-        }
+      } else {
+        role = 'user';
       }
     } catch (e) {
-      console.error("Token verification failed, attempting unsafe manual decode:", e);
-      try {
-        const parts = token.split('.');
-        if (parts.length === 3) {
-          const payloadStr = Buffer.from(parts[1], 'base64').toString('utf-8');
-          const payload = JSON.parse(payloadStr);
-          uid = payload.sub || payload.user_id;
-          
-          if (uid) {
-            const userDoc = await dbAdmin.collection('users').doc(uid).get();
-            if (userDoc.exists) {
-              const userData = userDoc.data();
-              const rawRole = userData?.role || 'user';
-              if (rawRole === 'super_admin' || rawRole === 'superadmin') {
-                role = 'superadmin';
-              } else if (rawRole === 'admin') {
-                role = 'admin';
-              } else {
-                role = 'user';
-              }
-            } else {
-              role = 'user';
-            }
-            
-            if (payload.email === 'leglaspb@gmail.com') {
-              role = 'superadmin';
-            } else if (payload.email === 'admin@system.local') {
-              if (role !== 'superadmin') {
-                role = 'admin';
-              }
-            }
-          }
-        }
-      } catch (innerErr) {
-        console.error("Manual decode failed:", innerErr);
-      }
+      console.error("Token verification failed:", e);
     }
   }
 
-  if (!uid) {
+  if (!uid && process.env.NODE_ENV !== 'production') {
     uid = req.headers['x-user-id'] as string || null;
   }
-  if (!role) {
+  if (!role && process.env.NODE_ENV !== 'production') {
     const rawRole = req.headers['x-user-role'] as string || null;
     if (rawRole === 'super_admin' || rawRole === 'superadmin') {
       role = 'superadmin';
@@ -350,8 +309,8 @@ async function startServer() {
       }
     }
 
-    // Silent failover to premium dynamic mock data
-    console.info(`[Weather Proxy Info] Active fallback engaged for coord (${lat}, ${lon}) due to: ${lastError?.message || 'Error'}`);
+    // Log failover warning and serve dynamic fallback
+    console.warn(`[Weather Proxy Warning] Failover engaged for coordinates (${lat}, ${lon}) due to: ${lastError?.message || 'Error'}`);
     res.json(getDynamicWeatherFallback(lat, lon));
   });
 
@@ -376,7 +335,7 @@ async function startServer() {
       const data = await response.json();
       res.json(data);
     } catch (err: any) {
-      console.info("[CBR Rates Info] Failover to dynamic local rates fallback due to:", err.message);
+      console.warn("[CBR Rates Warning] Failover to dynamic local rates fallback due to:", err.message);
       // Realistic dynamically-floating exchange rates
       const daySeed = new Date().getDate();
       const usdDynamic = 92.20 + ((daySeed % 7) * 0.15);
@@ -400,6 +359,10 @@ async function startServer() {
 
   // Telegram Live Simulator CLI Endpoint
   app.post("/api/telegram/simulate", async (req, res) => {
+    const { uid, role } = await getAuthenticatedUser(req);
+    if (!uid || (role !== 'superadmin' && role !== 'admin')) {
+      return res.status(403).json({ error: "Access denied: simulator requires administrator privileges" });
+    }
     const { chatId, message, userName } = req.body;
     try {
       const responseText = await handleBotTextMessage(chatId || "12345678", message || "/start", userName || "Tester");
@@ -411,6 +374,10 @@ async function startServer() {
 
   // Telegram Action Button Click Simulation
   app.post("/api/telegram/simulate-action", async (req, res) => {
+    const { uid, role } = await getAuthenticatedUser(req);
+    if (!uid || (role !== 'superadmin' && role !== 'admin')) {
+      return res.status(403).json({ error: "Access denied: simulator actions require administrator privileges" });
+    }
     const { chatId, action, requestId } = req.body;
     try {
       const result = await handleApprovalAction(chatId || "12345678", action || "approve", requestId);

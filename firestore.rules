@@ -21,15 +21,13 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() && (
-        (userExists() && (getUserData().get('role', 'none') == 'admin' || getUserData().get('role', 'none') == 'super_admin')) ||
-        (request.auth.token.keys().hasAll(['email']) && request.auth.token.email == 'leglaspb@gmail.com')
+        userExists() && (getUserData().get('role', 'none') == 'admin' || getUserData().get('role', 'none') == 'super_admin')
       );
     }
 
     function isSuperAdmin() {
       return isSignedIn() && (
-        (userExists() && getUserData().get('role', 'none') == 'super_admin') ||
-        (request.auth.token.keys().hasAll(['email']) && request.auth.token.email == 'leglaspb@gmail.com')
+        userExists() && getUserData().get('role', 'none') == 'super_admin'
       );
     }
 
@@ -50,9 +48,9 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isSuperAdmin();
     }
 
-    // Rule for Users (Profile fetching needs to be safe for any authenticated user)
+    // Rule for Users (Gated to owners, admins or same-company colleagues to avoid raw PII leaking)
     match /users/{userId} {
-      allow read: if true; // 100% resilient against websocket authentication race conditions on initial load
+      allow read: if isSignedIn() && (userId == request.auth.uid || isAdmin() || (userExists() && resource.data.get('companyId', '') == getCompanyId()));
       allow create: if isSignedIn() && (userId == request.auth.uid || isAdmin());
       allow update: if isSignedIn() && (userId == request.auth.uid || isAdmin());
       allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin());
@@ -106,8 +104,8 @@ service cloud.firestore {
       allow delete: if isSignedIn() && (isAdmin() || isSuperAdmin() || resource.data.get('userId', 'none') == request.auth.uid || resource.data.get('authorId', 'none') == request.auth.uid);
 
       match /{allSubcollections=**} {
-        allow read: if isSignedIn();
-        allow write: if isSignedIn();
+        allow read: if isSignedIn() && (isAdmin() || belongsToCompany(get(/databases/$(database)/documents/requests/$(requestId)).data));
+        allow write: if isSignedIn() && (isAdmin() || belongsToCompany(get(/databases/$(database)/documents/requests/$(requestId)).data));
       }
     }
 

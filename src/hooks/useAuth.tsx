@@ -35,11 +35,9 @@ const AuthContext = createContext<AuthContextType>({
   companies: []
 });
 
-let hasMigrated = false;
-
 const migrateLegacyResourcesToSharedCompany = async () => {
-  if (hasMigrated) return;
-  hasMigrated = true;
+  if (localStorage.getItem('legacy_migration_executed_v1') === 'done') return;
+  
   const collectionsToMigrate = [
     'projects',
     'requests',
@@ -55,13 +53,14 @@ const migrateLegacyResourcesToSharedCompany = async () => {
       const snap = await getDocs(collection(db, colName));
       for (const docSnap of snap.docs) {
         const d = docSnap.data();
-        if (d.companyId && d.companyId !== 'shared-stroysnab-company-id') {
+        if (!d.companyId) { // Only migrate if truly a legacy item lacking a companyId
           await updateDoc(docSnap.ref, { companyId: 'shared-stroysnab-company-id' });
           console.log(`Migrated doc ${colName}/${docSnap.id} to shared company ID`);
         }
       }
     }
     console.log("Finished legacy resource migration successfully.");
+    localStorage.setItem('legacy_migration_executed_v1', 'done');
   } catch (err) {
     console.error("Migration of legacy resources failed:", err);
   }
@@ -105,7 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setCompanies([]);
       setSelectedCompanyIdState('');
     }
-  }, [profile]);
+  }, [profile?.role, profile?.uid]);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -121,12 +120,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!firebaseUser) {
         setProfile(null);
         setLoading(false);
+        // Clear sensitive cached data to prevent PII and cross-user leaks on shared devices
+        Object.keys(localStorage).forEach(key => {
+          if (
+            key.startsWith('projects_') || 
+            key.startsWith('requests_') || 
+            key.startsWith('users_') || 
+            key.startsWith('stats_') || 
+            key.startsWith('pending_') || 
+            key === 'super_admin_selected_company'
+          ) {
+            localStorage.removeItem(key);
+          }
+        });
       } else {
         // Fetch profile
         unsubscribeProfile = onSnapshot(doc(db, 'users', firebaseUser.uid), (docSnap) => {
           if (docSnap.exists()) {
             const data = docSnap.data();
-            let role = data.role as UserRole;
+            let role = (data.role || 'employee') as UserRole;
             let companyId = 'shared-stroysnab-company-id';
 
             if (data.companyId !== 'shared-stroysnab-company-id') {
@@ -151,26 +163,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   .catch(err => console.error('Error creating shared company:', err));
               }
             });
-
-            // Special handling for Super Admin
-            if (firebaseUser.email === 'leglaspb@gmail.com') {
-              role = 'super_admin';
-              if (data.role !== 'super_admin') {
-                updateDoc(doc(db, 'users', firebaseUser.uid), { role: 'super_admin' })
-                  .then(() => console.log('Successfully self-healed role to super_admin in Firestore!'))
-                  .catch(err => console.error('Error auto-healing role:', err));
-              }
-            }
-
-            // Special handling for Admin (labeled to user as "Сотрудники", but role is 'admin' or 'employee' depending on synchronization)
-            if (firebaseUser.email === 'admin@system.local') {
-              role = 'admin';
-              if (data.role !== 'admin') {
-                updateDoc(doc(db, 'users', firebaseUser.uid), { role: 'admin' })
-                  .then(() => console.log('Successfully self-healed role to admin in Firestore!'))
-                  .catch(err => console.error('Error auto-healing role:', err));
-              }
-            }
 
             setProfile({ uid: firebaseUser.uid, ...data, role, companyId } as UserProfile);
             setLoading(false);
