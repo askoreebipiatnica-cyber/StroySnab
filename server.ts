@@ -56,22 +56,25 @@ async function getAuthenticatedUser(req: express.Request) {
       } else {
         role = 'user';
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error("Token verification failed:", e);
+      return { uid: null, role: null, error: "Invalid or expired token", status: 401 };
     }
-  }
-
-  if (!uid && process.env.NODE_ENV !== 'production') {
-    uid = req.headers['x-user-id'] as string || null;
-  }
-  if (!role && process.env.NODE_ENV !== 'production') {
-    const rawRole = req.headers['x-user-role'] as string || null;
-    if (rawRole === 'super_admin' || rawRole === 'superadmin') {
-      role = 'superadmin';
-    } else if (rawRole === 'admin') {
-      role = 'admin';
-    } else if (rawRole) {
-      role = 'user';
+  } else {
+    if (process.env.NODE_ENV !== 'production') {
+      uid = req.headers['x-user-id'] as string || null;
+      const rawRole = req.headers['x-user-role'] as string || null;
+      if (rawRole === 'super_admin' || rawRole === 'superadmin') {
+        role = 'superadmin';
+      } else if (rawRole === 'admin') {
+        role = 'admin';
+      } else if (rawRole) {
+        role = 'user';
+      }
+    }
+    
+    if (!uid) {
+      return { uid: null, role: null, error: "Authentication token required", status: 401 };
     }
   }
 
@@ -92,7 +95,11 @@ async function startServer() {
   // DELETE /api/users/:id & DELETE /users/:id
   app.delete(["/api/users/:id", "/users/:id"], async (req, res) => {
     const { id } = req.params;
-    const { uid, role } = await getAuthenticatedUser(req);
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+    const { uid, role } = authResult;
 
     if (!uid || (role !== 'superadmin' && role !== 'admin')) {
       return res.status(403).json({ error: "No permission" });
@@ -125,7 +132,11 @@ async function startServer() {
   // DELETE /api/contractors/:id & DELETE /contractors/:id
   app.delete(["/api/contractors/:id", "/contractors/:id"], async (req, res) => {
     const { id } = req.params;
-    const { uid, role } = await getAuthenticatedUser(req);
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+    const { uid, role } = authResult;
 
     if (!uid) {
       return res.status(403).json({ error: "No permission" });
@@ -156,7 +167,11 @@ async function startServer() {
   // DELETE /api/suppliers/:id & DELETE /suppliers/:id
   app.delete(["/api/suppliers/:id", "/suppliers/:id"], async (req, res) => {
     const { id } = req.params;
-    const { uid, role } = await getAuthenticatedUser(req);
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+    const { uid, role } = authResult;
 
     if (!uid) {
       return res.status(403).json({ error: "No permission" });
@@ -187,7 +202,11 @@ async function startServer() {
   // DELETE /api/requests/:id & DELETE /requests/:id
   app.delete(["/api/requests/:id", "/requests/:id"], async (req, res) => {
     const { id } = req.params;
-    const { uid, role } = await getAuthenticatedUser(req);
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+    const { uid, role } = authResult;
 
     if (!uid) {
       return res.status(403).json({ error: "No permission" });
@@ -359,7 +378,11 @@ async function startServer() {
 
   // Telegram Live Simulator CLI Endpoint
   app.post("/api/telegram/simulate", async (req, res) => {
-    const { uid, role } = await getAuthenticatedUser(req);
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+    const { uid, role } = authResult;
     if (!uid || (role !== 'superadmin' && role !== 'admin')) {
       return res.status(403).json({ error: "Access denied: simulator requires administrator privileges" });
     }
@@ -374,7 +397,11 @@ async function startServer() {
 
   // Telegram Action Button Click Simulation
   app.post("/api/telegram/simulate-action", async (req, res) => {
-    const { uid, role } = await getAuthenticatedUser(req);
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+    const { uid, role } = authResult;
     if (!uid || (role !== 'superadmin' && role !== 'admin')) {
       return res.status(403).json({ error: "Access denied: simulator actions require administrator privileges" });
     }
