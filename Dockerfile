@@ -34,8 +34,9 @@ COPY package*.json ./
 # Устанавливаем только production-зависимости (без devDependencies)
 RUN npm ci --omit=dev
 
-# Копируем скомпилированные артефакты из этапа сборки
+# Копируем скомпилированные артефакты и файл конфигурации Firebase из этапа сборки
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/firebase-applet-config.json ./firebase-applet-config.json
 
 # Открываем порт, на котором слушает наше приложение
 EXPOSE 3000
