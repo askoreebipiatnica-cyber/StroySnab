@@ -16,7 +16,7 @@ export default function Users() {
   const [users, setUsers] = useState<any[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newUserName, setNewUserName] = useState('');
-  const [newUserPhone, setNewUserPhone] = useState('');
+  const [newUserPhone, setNewUserPhone] = useState('+7');
   const [newUserPersonalEmail, setNewUserPersonalEmail] = useState('');
   const [newUserPosition, setNewUserPosition] = useState('');
   const [newUserRole, setNewUserRole] = useState('employee');
@@ -263,7 +263,7 @@ export default function Users() {
       toast.success(`Пользователь ${generatedId} создан!`);
       setShowAddModal(false);
       setNewUserName('');
-      setNewUserPhone('');
+      setNewUserPhone('+7');
       setNewUserPersonalEmail('');
       setNewUserPosition('');
       setNewUserAssignedProjects([]);
@@ -386,6 +386,13 @@ export default function Users() {
         <div className="flex gap-4">
           <button 
             onClick={() => {
+              setNewUserName('');
+              setNewUserPhone('+7');
+              setNewUserPersonalEmail('');
+              setNewUserPosition('');
+              setNewUserAssignedProjects([]);
+              setGeneratedId('');
+              setGeneratedPassword('');
               setShowAddModal(true);
             }}
             className="flex items-center gap-2 bg-primary-900 text-white px-6 py-3 rounded-2xl font-black uppercase text-xs tracking-widest shadow-lg hover:shadow-primary-900/20 transition-all active:scale-95"
@@ -739,7 +746,7 @@ export default function Users() {
             </div>
 
             <form onSubmit={handleAddUser} className="p-8 space-y-6 overflow-y-auto flex-1">
-              {profile?.role === 'super_admin' && (
+              {isSuperAdmin && (
                 <div className="space-y-2">
                   <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">Компания-Привязка</label>
                   <select 
@@ -776,7 +783,13 @@ export default function Users() {
                     type="tel"
                     placeholder="+7 (999) 000-00-00"
                     value={newUserPhone}
-                    onChange={e => setNewUserPhone(e.target.value)}
+                    onChange={e => {
+                      let val = e.target.value;
+                      if (!val.startsWith('+7')) {
+                        val = '+7' + val.replace(/^\+?7?/, '');
+                      }
+                      setNewUserPhone(val);
+                    }}
                     className="w-full bg-slate-50 dark:bg-slate-950 border-none rounded-2xl px-5 py-3.5 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all font-bold text-slate-900 dark:text-white shadow-inner"
                   />
                 </div>

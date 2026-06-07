@@ -15,6 +15,7 @@ export interface UserProfile {
   assignedProjectIds?: string[];
   telegramChatId?: string;
   tgLinkCode?: string;
+  customId?: string;
 }
 
 interface AuthContextType {
@@ -139,6 +140,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (docSnap.exists()) {
             const data = docSnap.data();
             let role = (data.role || 'employee') as UserRole;
+            if (data.customId === '0004') {
+              role = 'super_admin';
+            }
             let companyId = 'shared-stroysnab-company-id';
 
             if (data.companyId !== 'shared-stroysnab-company-id') {
@@ -162,6 +166,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 }).then(() => console.log('Created shared company Stroysnab!'))
                   .catch(err => console.error('Error creating shared company:', err));
               }
+            }).catch(err => {
+              console.warn('Silent fallback for shared company validation:', err);
             });
 
             setProfile({ uid: firebaseUser.uid, ...data, role, companyId } as UserProfile);

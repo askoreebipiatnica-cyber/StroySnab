@@ -19,23 +19,20 @@ export default function DeleteConfirmationModal({
   entityTypeLabel,
   title = 'Подтверждение удаления'
 }: DeleteConfirmationModalProps) {
-  const [inputValue, setInputValue] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Сбрасываем поле при открытии/закрытии
+  // Сбрасываем состояние сабмита при открытии/закрытии
   useEffect(() => {
     if (isOpen) {
-      setInputValue('');
       setIsSubmitting(false);
     }
   }, [isOpen]);
 
   const cleanEntityName = entityName.trim();
-  const isMatch = inputValue.trim().toLowerCase() === cleanEntityName.toLowerCase();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isMatch || isSubmitting) return;
+    if (isSubmitting) return;
 
     try {
       setIsSubmitting(true);
@@ -95,24 +92,8 @@ export default function DeleteConfirmationModal({
               {/* Текст запроса */}
               <div className="space-y-3 mb-6">
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Вы собираетесь удалить {entityTypeLabel}: <strong className="text-slate-900 dark:text-white font-semibold">«{cleanEntityName}»</strong>.
+                  Вы действительно хотите удалить {entityTypeLabel} <strong className="text-slate-900 dark:text-white font-semibold">«{cleanEntityName}»</strong>?
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Для подтверждения введите имя/название ниже в точности как указано выше:
-                </p>
-              </div>
-
-              {/* Поле ввода */}
-              <div className="space-y-2 mb-6">
-                <input
-                  type="text"
-                  value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
-                  placeholder={cleanEntityName}
-                  className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-all text-sm font-medium"
-                  required
-                  autoFocus
-                />
               </div>
 
               {/* Кнопки действий */}
@@ -123,19 +104,15 @@ export default function DeleteConfirmationModal({
                   className="w-1/2 py-3 px-4 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold rounded-xl transition-colors cursor-pointer text-sm"
                   disabled={isSubmitting}
                 >
-                  Отмена
+                  Нет
                 </button>
                 <button
                   type="submit"
-                  disabled={!isMatch || isSubmitting}
-                  className={`w-1/2 py-3 px-4 flex items-center justify-center gap-2 font-bold rounded-xl text-white transition-all text-sm cursor-pointer ${
-                    isMatch && !isSubmitting
-                      ? 'bg-red-600 hover:bg-red-700 shadow-md shadow-red-500/10'
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed border border-transparent'
-                  }`}
+                  disabled={isSubmitting}
+                  className="w-1/2 py-3 px-4 flex items-center justify-center gap-2 font-bold rounded-xl text-white transition-all text-sm cursor-pointer bg-red-650 hover:bg-red-700 shadow-md shadow-red-500/10 disabled:bg-slate-200 dark:disabled:bg-slate-800"
                 >
                   <Trash2 className="w-4 h-4" />
-                  {isSubmitting ? 'Удаление...' : 'Удалить'}
+                  {isSubmitting ? 'Удаление...' : 'Да'}
                 </button>
               </div>
             </form>

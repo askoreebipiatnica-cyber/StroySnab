@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { ThemeProvider } from './context/ThemeContext';
@@ -13,7 +13,7 @@ import Analytics from './pages/Analytics';
 import Companies from './pages/Companies';
 import Diagnostics from './pages/Diagnostics';
 import Layout from './components/Layout';
-import { Toaster } from 'react-hot-toast';
+import { Toaster, toast } from 'react-hot-toast';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -30,6 +30,38 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  useEffect(() => {
+    // Global listener for unhandled promise rejections (useful for background Firestore sync or other async promises)
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      // Prevent browser default behavior to handle cleanly
+      event.preventDefault();
+      
+      const reason = event.reason;
+      if (reason) {
+        console.warn('Silent capture of background promise:', reason);
+        const msg = reason.message || String(reason);
+        if (
+          msg.toLowerCase().includes('network') ||
+          msg.toLowerCase().includes('offline') ||
+          msg.toLowerCase().includes('failed to fetch') ||
+          msg.toLowerCase().includes('connection')
+        ) {
+          toast.error(`Ошибка сети: соединение прервано или база данных находится в оффлайн-режиме актуализации.`, { id: 'promise-network-error' });
+        } else if (msg.includes('permission') || msg.includes('Missing or insufficient permissions')) {
+          toast.error('Доступ ограничен: Учетная запись не имеет прав для выполнения действия.', { id: 'promise-auth-error' });
+        }
+      } else {
+        console.warn('Captured background empty rejection');
+      }
+    };
+
+    window.addEventListener('unhandledrejection', handleRejection);
+
+    return () => {
+      window.removeEventListener('unhandledrejection', handleRejection);
+    };
+  }, []);
+
   return (
     <ThemeProvider>
       <AuthProvider>

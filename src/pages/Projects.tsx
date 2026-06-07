@@ -725,7 +725,7 @@ export default function Projects() {
                       }}
                       className="px-4 py-2.5 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold uppercase tracking-wider rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      Отмена
+                      Нет
                     </button>
                     <button
                       type="button"
@@ -733,7 +733,7 @@ export default function Projects() {
                       onClick={handleConfirmDelete}
                       className="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-50"
                     >
-                      {isDeletingProject ? 'Удаление...' : 'Да, удалить'}
+                      {isDeletingProject ? 'Удаление...' : 'Да'}
                     </button>
                   </div>
                 </div>

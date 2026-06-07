@@ -169,7 +169,7 @@ export default function Companies() {
   const [editingEmployeeId, setEditingEmployeeId] = useState<string | null>(null);
   const [empName, setEmpName] = useState('');
   const [empPosition, setEmpPosition] = useState('');
-  const [empPhone, setEmpPhone] = useState('');
+  const [empPhone, setEmpPhone] = useState('+7');
   const [empEmails, setEmpEmails] = useState<string[]>(['']);
 
   // Mail states (Gmail simulator)
@@ -428,7 +428,7 @@ export default function Companies() {
     setEditingEmployeeId(null);
     setEmpName('');
     setEmpPosition('');
-    setEmpPhone('');
+    setEmpPhone('+7');
     setEmpEmails(['']);
   };
 
@@ -443,7 +443,7 @@ export default function Companies() {
     setEditingEmployeeId(employee.id);
     setEmpName(employee.fullName);
     setEmpPosition(employee.position || '');
-    setEmpPhone(employee.phone || '');
+    setEmpPhone(employee.phone || '+7');
     setEmpEmails(employee.emails && employee.emails.length > 0 ? employee.emails : ['']);
     setIsEmployeeModalOpen(true);
   };
@@ -1473,7 +1473,13 @@ export default function Companies() {
                     type="text"
                     placeholder="+7 (995) 123-45-67"
                     value={empPhone}
-                    onChange={(e) => setEmpPhone(e.target.value)}
+                    onChange={(e) => {
+                      let val = e.target.value;
+                      if (!val.startsWith('+7')) {
+                        val = '+7' + val.replace(/^\+?7?/, '');
+                      }
+                      setEmpPhone(val);
+                    }}
                     className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all font-semibold"
                   />
                 </div>

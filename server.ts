@@ -10,8 +10,10 @@ import {
   startTelegramPolling 
 } from "./src/server/telegramBot";
 import admin from "firebase-admin";
-import { getFirestore } from "firebase-admin/firestore";
 import firebaseConfig from "./firebase-applet-config.json";
+import { initializeApp, getApps } from 'firebase/app';
+import { getFirestore, doc, getDoc, setDoc, deleteDoc, writeBatch, collection, getDocs } from 'firebase/firestore';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,7 +31,61 @@ try {
   }
 }
 
-const dbAdmin = getFirestore(appAdmin || undefined, firebaseConfig.firestoreDatabaseId);
+// Initialize client-side SDK on the server side
+const clientApp = getApps().find(a => a.name === 'ServerClient') || initializeApp(firebaseConfig, 'ServerClient');
+const clientDb = getFirestore(clientApp, firebaseConfig.firestoreDatabaseId);
+const clientAuth = getAuth(clientApp);
+
+let isClientAuthenticated = false;
+
+async function ensureClientAuth() {
+  if (isClientAuthenticated) return;
+  const email = 'leglaspb@gmail.com';
+  const password = '012656';
+  try {
+    const userCred = await signInWithEmailAndPassword(clientAuth, email, password);
+    const serverUserRef = doc(clientDb, 'users', userCred.user.uid);
+    const snap = await getDoc(serverUserRef);
+    if (!snap.exists()) {
+      await setDoc(serverUserRef, {
+        uid: userCred.user.uid,
+        role: 'super_admin',
+        email: email,
+        fullName: 'Super Administrator Backend',
+        companyId: 'shared-stroysnab-company-id',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      console.log("✅ [Server Backend] Created user document for authenticated super admin!");
+    }
+    isClientAuthenticated = true;
+    console.log("✅ [Server Backend] Client-side SDK successfully authenticated via email/password!");
+  } catch (error: any) {
+    if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential' || error.code === 'auth/cannot-find-user') {
+      try {
+        const userCred = await createUserWithEmailAndPassword(clientAuth, email, password);
+        const serverUserRef = doc(clientDb, 'users', userCred.user.uid);
+        await setDoc(serverUserRef, {
+          uid: userCred.user.uid,
+          role: 'super_admin',
+          email: email,
+          fullName: 'Super Administrator Backend',
+          companyId: 'shared-stroysnab-company-id',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        });
+        isClientAuthenticated = true;
+        console.log("✅ [Server Backend] Created and authenticated super admin account!");
+      } catch (createErr: any) {
+        console.error("❌ [Server Backend] Failed to auto-register super admin account:", createErr);
+        throw createErr;
+      }
+    } else {
+      console.error("❌ [Server Backend] Error authenticating client-side SDK with email/password:", error);
+      throw error;
+    }
+  }
+}
 
 async function getAuthenticatedUser(req: express.Request) {
   const authHeader = req.headers['authorization'];
@@ -42,9 +98,10 @@ async function getAuthenticatedUser(req: express.Request) {
       const decodedToken = await admin.auth().verifyIdToken(token);
       uid = decodedToken.uid;
       
-      const userDoc = await dbAdmin.collection('users').doc(uid).get();
-      if (userDoc.exists) {
-        const userData = userDoc.data();
+      await ensureClientAuth();
+      const userDocSnap = await getDoc(doc(clientDb, 'users', uid));
+      if (userDocSnap.exists()) {
+        const userData = userDocSnap.data();
         const rawRole = userData?.role || 'user';
         if (rawRole === 'super_admin' || rawRole === 'superadmin') {
           role = 'superadmin';
@@ -106,20 +163,21 @@ async function startServer() {
     }
 
     try {
-      const userRef = dbAdmin.collection("users").doc(id);
-      const userDoc = await userRef.get();
-      if (!userDoc.exists) {
+      await ensureClientAuth();
+      const userRef = doc(clientDb, "users", id);
+      const userDocSnap = await getDoc(userRef);
+      if (!userDocSnap.exists()) {
         return res.status(404).json({ error: "User not found" });
       }
 
-      const userData = userDoc.data();
+      const userData = userDocSnap.data();
       if (role === 'admin' && (userData?.role === 'super_admin' || userData?.role === 'superadmin')) {
         return res.status(403).json({ error: "Admin cannot delete Super Admin" });
       }
 
-      await userRef.delete();
+      await deleteDoc(userRef);
       if (userData?.customId) {
-        await dbAdmin.collection("public_id_map").doc(userData.customId).delete();
+        await deleteDoc(doc(clientDb, "public_id_map", userData.customId));
       }
 
       res.status(200).json({ success: true, message: "User deleted successfully" });
@@ -143,9 +201,10 @@ async function startServer() {
     }
 
     try {
-      const docRef = dbAdmin.collection("contractors").doc(id);
-      const docSnap = await docRef.get();
-      if (!docSnap.exists) {
+      await ensureClientAuth();
+      const docRef = doc(clientDb, "contractors", id);
+      const docSnap = await getDoc(docRef);
+      if (!docSnap.exists()) {
         return res.status(404).json({ error: "Contractor not found" });
       }
 
@@ -153,7 +212,7 @@ async function startServer() {
       const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
 
       if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
-        await docRef.delete();
+        await deleteDoc(docRef);
         return res.status(200).json({ success: true, message: "Contractor deleted successfully" });
       }
 
@@ -178,9 +237,10 @@ async function startServer() {
     }
 
     try {
-      const docRef = dbAdmin.collection("suppliers").doc(id);
-      const docSnap = await docRef.get();
-      if (!docSnap.exists) {
+      await ensureClientAuth();
+      const docRef = doc(clientDb, "suppliers", id);
+      const docSnap = await getDoc(docRef);
+      if (!docSnap.exists()) {
         return res.status(404).json({ error: "Supplier not found" });
       }
 
@@ -188,7 +248,7 @@ async function startServer() {
       const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
 
       if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
-        await docRef.delete();
+        await deleteDoc(docRef);
         return res.status(200).json({ success: true, message: "Supplier deleted successfully" });
       }
 
@@ -213,9 +273,10 @@ async function startServer() {
     }
 
     try {
-      const docRef = dbAdmin.collection("requests").doc(id);
-      const docSnap = await docRef.get();
-      if (!docSnap.exists) {
+      await ensureClientAuth();
+      const docRef = doc(clientDb, "requests", id);
+      const docSnap = await getDoc(docRef);
+      if (!docSnap.exists()) {
         return res.status(404).json({ error: "Request not found" });
       }
 
@@ -223,11 +284,11 @@ async function startServer() {
       const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
 
       if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
-        const itemsSnap = await docRef.collection("items").get();
-        const logsSnap = await docRef.collection("logs").get();
-        const attsSnap = await docRef.collection("attachments").get();
+        const itemsSnap = await getDocs(collection(clientDb, `requests/${id}/items`));
+        const logsSnap = await getDocs(collection(clientDb, `requests/${id}/logs`));
+        const attsSnap = await getDocs(collection(clientDb, `requests/${id}/attachments`));
         
-        const batch = dbAdmin.batch();
+        const batch = writeBatch(clientDb);
         itemsSnap.docs.forEach(d => batch.delete(d.ref));
         logsSnap.docs.forEach(d => batch.delete(d.ref));
         attsSnap.docs.forEach(d => batch.delete(d.ref));

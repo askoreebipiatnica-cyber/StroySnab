@@ -13,7 +13,7 @@ export default function Suppliers() {
   const [newContacts, setNewContacts] = useState('');
   const [newInn, setNewInn] = useState('');
   const [newManagerName, setNewManagerName] = useState('');
-  const [newManagerPhone, setNewManagerPhone] = useState('');
+  const [newManagerPhone, setNewManagerPhone] = useState('+7');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [supplierToDelete, setSupplierToDelete] = useState<any>(null);
 
@@ -64,7 +64,7 @@ export default function Suppliers() {
       setNewContacts('');
       setNewInn('');
       setNewManagerName('');
-      setNewManagerPhone('');
+      setNewManagerPhone('+7');
       fetchSuppliers();
       toast.success('Поставщик добавлен');
     } catch (error: any) { 
@@ -106,7 +106,13 @@ export default function Suppliers() {
             <input 
               placeholder="+7 (900) 123-45-67" 
               value={newManagerPhone} 
-              onChange={e => setNewManagerPhone(e.target.value)} 
+              onChange={e => {
+                let val = e.target.value;
+                if (!val.startsWith('+7')) {
+                  val = '+7' + val.replace(/^\+?7?/, '');
+                }
+                setNewManagerPhone(val);
+              }} 
               className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-none rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all shadow-inner"
             />
           </div>
