@@ -13,7 +13,7 @@ import admin from "firebase-admin";
 import firebaseConfig from "./firebase-applet-config.json";
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, writeBatch, collection, getDocs } from 'firebase/firestore';
-import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
+import { getAuth, signInWithCustomToken } from 'firebase/auth';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,17 +40,16 @@ let isClientAuthenticated = false;
 
 async function ensureClientAuth() {
   if (isClientAuthenticated) return;
-  const email = 'leglaspb@gmail.com';
-  const password = '012656';
   try {
-    const userCred = await signInWithEmailAndPassword(clientAuth, email, password);
-    const serverUserRef = doc(clientDb, 'users', userCred.user.uid);
+    const customToken = await admin.auth().createCustomToken("server-backend-system-uid");
+    const userCred = await signInWithCustomToken(clientAuth, customToken);
+    const serverUserRef = doc(clientDb, 'users', 'server-backend-system-uid');
     const snap = await getDoc(serverUserRef);
     if (!snap.exists()) {
       await setDoc(serverUserRef, {
-        uid: userCred.user.uid,
+        uid: 'server-backend-system-uid',
         role: 'super_admin',
-        email: email,
+        email: 'backend-system@stroysnab.service',
         fullName: 'Super Administrator Backend',
         companyId: 'shared-stroysnab-company-id',
         createdAt: new Date().toISOString(),
@@ -59,31 +58,10 @@ async function ensureClientAuth() {
       console.log("✅ [Server Backend] Created user document for authenticated super admin!");
     }
     isClientAuthenticated = true;
-    console.log("✅ [Server Backend] Client-side SDK successfully authenticated via email/password!");
+    console.log("✅ [Server Backend] Client-side SDK successfully authenticated via Firebase Admin Custom Token!");
   } catch (error: any) {
-    if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential' || error.code === 'auth/cannot-find-user') {
-      try {
-        const userCred = await createUserWithEmailAndPassword(clientAuth, email, password);
-        const serverUserRef = doc(clientDb, 'users', userCred.user.uid);
-        await setDoc(serverUserRef, {
-          uid: userCred.user.uid,
-          role: 'super_admin',
-          email: email,
-          fullName: 'Super Administrator Backend',
-          companyId: 'shared-stroysnab-company-id',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        });
-        isClientAuthenticated = true;
-        console.log("✅ [Server Backend] Created and authenticated super admin account!");
-      } catch (createErr: any) {
-        console.error("❌ [Server Backend] Failed to auto-register super admin account:", createErr);
-        throw createErr;
-      }
-    } else {
-      console.error("❌ [Server Backend] Error authenticating client-side SDK with email/password:", error);
-      throw error;
-    }
+    console.error("❌ [Server Backend] Error authenticating client-side SDK with Custom Token:", error);
+    throw error;
   }
 }
 
@@ -391,7 +369,8 @@ async function startServer() {
 
     // Log failover warning and serve dynamic fallback
     console.warn(`[Weather Proxy Warning] Failover engaged for coordinates (${lat}, ${lon}) due to: ${lastError?.message || 'Error'}`);
-    res.json(getDynamicWeatherFallback(lat, lon));
+    const fallbackData = getDynamicWeatherFallback(lat, lon);
+    res.json({ ...fallbackData, isFallback: true });
   });
 
   // CBR Currency rates proxy to bypass client-side CORS / network errors
@@ -424,7 +403,8 @@ async function startServer() {
         Valute: {
           USD: { Value: parseFloat(usdDynamic.toFixed(2)), Previous: 92.30 },
           EUR: { Value: parseFloat(eurDynamic.toFixed(2)), Previous: 100.34 }
-        }
+        },
+        isFallback: true
       });
     }
   });

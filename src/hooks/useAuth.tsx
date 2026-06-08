@@ -139,10 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         unsubscribeProfile = onSnapshot(doc(db, 'users', firebaseUser.uid), (docSnap) => {
           if (docSnap.exists()) {
             const data = docSnap.data();
-            let role = (data.role || 'employee') as UserRole;
-            if (data.customId === '0004') {
-              role = 'super_admin';
-            }
+            const role = (data.role || 'employee') as UserRole;
             let companyId = 'shared-stroysnab-company-id';
 
             if (data.companyId !== 'shared-stroysnab-company-id') {

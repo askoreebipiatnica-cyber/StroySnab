@@ -18,8 +18,6 @@ import {
 } from 'firebase/firestore';
 import {
   getAuth,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   signInWithCustomToken
 } from 'firebase/auth';
 import admin from 'firebase-admin';
@@ -52,6 +50,19 @@ try {
   console.error("Could not load firebase-applet-config.json:", configError);
 }
 
+let appAdmin;
+try {
+  appAdmin = admin.apps.length > 0 ? admin.apps[0] : admin.initializeApp({
+    projectId: firebaseConfig.projectId
+  });
+} catch (e: any) {
+  if (e.message.includes("already exists")) {
+    appAdmin = admin.app();
+  } else {
+    console.error("Firebase admin init error in bot:", e);
+  }
+}
+
 // Initialize standard client app under name 'Backend' to safely isolate from main client environment
 const app = getApps().find(a => a.name === 'Backend') || initializeApp(firebaseConfig, 'Backend');
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -64,12 +75,10 @@ export async function ensureBackendAuthenticated() {
   if (isBackendAuthenticated) return;
   console.log("🔐 [Telegram Bot Backend] Аутентификация фоновой службы...");
 
-  const email = 'leglaspb@gmail.com';
-  const password = '012656';
-
   try {
-    const userCredential = await signInWithEmailAndPassword(authInstance, email, password);
-    console.log("✅ [Telegram Bot Backend] Служба успешно авторизована!");
+    const customToken = await admin.auth().createCustomToken("server-backend-system-uid");
+    const userCredential = await signInWithCustomToken(authInstance, customToken);
+    console.log("✅ [Telegram Bot Backend] Служба успешно авторизована через Custom Token!");
 
     // Check if the user document exists in Firestore (in case it was deleted manually)
     const uid = userCredential.user.uid;
@@ -78,7 +87,8 @@ export async function ensureBackendAuthenticated() {
     if (!userDocSnap.exists()) {
       console.log("📝 [Telegram Bot Backend] Документ службы в Firestore отсутствует. Создание...");
       await setDoc(userDocRef, {
-        email: email,
+        uid: uid,
+        email: "backend-system@stroysnab.service",
         fullName: "Super Administrator Backend (TG)",
         role: "super_admin",
         companyId: "shared-stroysnab-company-id",
@@ -89,27 +99,7 @@ export async function ensureBackendAuthenticated() {
     }
     isBackendAuthenticated = true;
   } catch (error: any) {
-    if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential' || error.code === 'auth/cannot-find-user') {
-      try {
-        const userCredential = await createUserWithEmailAndPassword(authInstance, email, password);
-        const uid = userCredential.user.uid;
-        const userDocRef = doc(db, 'users', uid);
-        await setDoc(userDocRef, {
-          email: email,
-          fullName: "Super Administrator Backend (TG)",
-          role: "super_admin",
-          companyId: "shared-stroysnab-company-id",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        });
-        isBackendAuthenticated = true;
-        console.log("✅ [Telegram Bot Backend] Служба успешно создана и авторизована!");
-      } catch (createErr: any) {
-        console.error("❌ [Telegram Bot Backend] Ошибка при создании учетной записи службы:", createErr);
-      }
-    } else {
-      console.error("❌ [Telegram Bot Backend] Ошибка авторизации:", error);
-    }
+    console.error("❌ [Telegram Bot Backend] Ошибка авторизации:", error);
   }
 }
 

@@ -96,10 +96,10 @@ export default function Dashboard() {
       }
     : { name: 'Санкт-Петербург', lat: 59.9343, lon: 30.3351 };
 
-  const [weather, setWeather] = useState<{ temp: number; wind: number; code: number } | null>(null);
+  const [weather, setWeather] = useState<{ temp: number; wind: number; code: number; isFallback?: boolean } | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
 
-  const [rates, setRates] = useState<{ usd: { value: number; diff: number }; eur: { value: number; diff: number } } | null>(null);
+  const [rates, setRates] = useState<{ usd: { value: number; diff: number }; eur: { value: number; diff: number }; isFallback?: boolean } | null>(null);
   const [ratesLoading, setRatesLoading] = useState(false);
 
   // Fetch Open-Meteo current weather based on coordinates via server proxy
@@ -115,16 +115,18 @@ export default function Dashboard() {
             temp: Math.round(data.current_weather.temperature),
             wind: Math.round(data.current_weather.windspeed),
             code: data.current_weather.weathercode,
+            isFallback: !!data.isFallback
           });
         }
       } catch (e) {
-        console.error("Failed to fetch weather via proxy, using local fallback:", e);
+        console.warn("Failed to fetch weather via proxy, using local fallback:", e);
         // Fallback approximate weather just in case
         if (active) {
           setWeather({
             temp: 18,
             wind: 4,
-            code: 1
+            code: 1,
+            isFallback: true
           });
         }
       } finally {
@@ -151,16 +153,18 @@ export default function Dashboard() {
           
           setRates({
             usd: { value: usdVal, diff: usdVal - usdPrev },
-            eur: { value: eurVal, diff: eurVal - eurPrev }
+            eur: { value: eurVal, diff: eurVal - eurPrev },
+            isFallback: !!data.isFallback
           });
         }
       } catch (e) {
-        console.error("Failed to fetch CBR rates via proxy, using local fallback:", e);
+        console.warn("Failed to fetch CBR rates via proxy, using local fallback:", e);
         // Robust CORS/network offline fallback
         if (active) {
           setRates({
             usd: { value: 92.45, diff: 0.15 },
-            eur: { value: 100.12, diff: -0.22 }
+            eur: { value: 100.12, diff: -0.22 },
+            isFallback: true
           });
         }
       } finally {
@@ -266,7 +270,7 @@ export default function Dashboard() {
         setHasTgToken(data.hasToken);
         if (data.botName) setBotName(data.botName);
       })
-      .catch(err => console.error("Error fetching TG config:", err));
+      .catch(err => console.warn("Error fetching TG config:", err));
   }, []);
 
   // 3. Listen to pending approvals active for the user
@@ -595,6 +599,11 @@ export default function Dashboard() {
                         <span className="text-xs font-black uppercase text-sky-800 dark:text-sky-400 tracking-wider">
                           {info.text}
                         </span>
+                        {weather.isFallback && (
+                          <span className="text-[9px] font-bold text-amber-600 bg-amber-50 dark:text-amber-455 dark:bg-amber-950/30 px-1.5 py-0.5 rounded border border-amber-200/50 dark:border-amber-900/30 mt-1 block select-none">
+                            Демо-режим
+                          </span>
+                        )}
                       </>
                     );
                   })()}
@@ -632,7 +641,14 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <span className="text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-450 block mb-0.5">Курсы валют ЦБ РФ</span>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">Официальные котировки</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white">Официальные котировки</h3>
+                    {rates?.isFallback && (
+                      <span className="text-[9px] font-bold text-amber-600 bg-amber-50 dark:text-amber-455 dark:bg-amber-950/30 px-1.5 py-0.1 outline outline-1 outline-amber-200/50 dark:outline-amber-900/30 rounded select-none">
+                        Демо
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
 
