@@ -18,8 +18,7 @@ import {
 } from 'firebase/firestore';
 import {
   getAuth,
-  signInWithCustomToken,
-  signInWithEmailAndPassword
+  signInWithCustomToken
 } from 'firebase/auth';
 import admin from 'firebase-admin';
 
@@ -75,37 +74,6 @@ let isBackendAuthenticated = false;
 export async function ensureBackendAuthenticated() {
   if (isBackendAuthenticated) return;
   console.log("🔐 [Telegram Bot Backend] Аутентификация фоновой службы...");
-
-  const password = process.env.BACKEND_SERVICE_PASSWORD;
-  const email = 'leglaspb@gmail.com';
-
-  if (password) {
-    try {
-      const userCredential = await signInWithEmailAndPassword(authInstance, email, password);
-      console.log("✅ [Telegram Bot Backend] Служба успешно авторизована через BACKEND_SERVICE_PASSWORD!");
-      
-      const uid = userCredential.user.uid;
-      const userDocRef = doc(db, 'users', uid);
-      const userDocSnap = await getDoc(userDocRef);
-      if (!userDocSnap.exists()) {
-        console.log("📝 [Telegram Bot Backend] Документ службы в Firestore отсутствует. Создание...");
-        await setDoc(userDocRef, {
-          uid: uid,
-          email: email,
-          fullName: "Super Administrator Backend (TG)",
-          role: "super_admin",
-          companyId: "shared-stroysnab-company-id",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        });
-        console.log("✅ [Telegram Bot Backend] Документ службы успешно создан!");
-      }
-      isBackendAuthenticated = true;
-      return;
-    } catch (error: any) {
-      console.warn("⚠️ [Telegram Bot Backend] Ошибка аутентификации по паролю, переход на Custom Token:", error.message);
-    }
-  }
 
   try {
     const customToken = await admin.auth().createCustomToken("server-backend-system-uid");

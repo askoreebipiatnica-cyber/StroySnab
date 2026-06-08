@@ -13,7 +13,7 @@ import admin from "firebase-admin";
 import firebaseConfig from "./firebase-applet-config.json";
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, doc, getDoc, setDoc, deleteDoc, writeBatch, collection, getDocs } from 'firebase/firestore';
-import { getAuth, signInWithCustomToken, signInWithEmailAndPassword } from 'firebase/auth';
+import { getAuth, signInWithCustomToken } from 'firebase/auth';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,34 +40,6 @@ let isClientAuthenticated = false;
 
 async function ensureClientAuth() {
   if (isClientAuthenticated) return;
-  
-  const password = process.env.BACKEND_SERVICE_PASSWORD;
-  const email = 'leglaspb@gmail.com';
-
-  if (password) {
-    try {
-      const userCred = await signInWithEmailAndPassword(clientAuth, email, password);
-      const serverUserRef = doc(clientDb, 'users', userCred.user.uid);
-      const snap = await getDoc(serverUserRef);
-      if (!snap.exists()) {
-        await setDoc(serverUserRef, {
-          uid: userCred.user.uid,
-          role: 'super_admin',
-          email: email,
-          fullName: 'Super Administrator Backend',
-          companyId: 'shared-stroysnab-company-id',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString()
-        });
-        console.log("✅ [Server Backend] Created user document for authenticated super admin!");
-      }
-      isClientAuthenticated = true;
-      console.log("✅ [Server Backend] Client-side SDK successfully authenticated via BACKEND_SERVICE_PASSWORD variable!");
-      return;
-    } catch (error: any) {
-      console.warn("⚠️ [Server Backend] Failed to authenticate with BACKEND_SERVICE_PASSWORD, attempting Custom Token fallback:", error.message);
-    }
-  }
 
   try {
     const customToken = await admin.auth().createCustomToken("server-backend-system-uid");
