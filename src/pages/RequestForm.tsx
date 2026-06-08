@@ -826,6 +826,53 @@ export default function RequestForm() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const fileToBase64 = (f: File): Promise<string> => {
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(f);
+      });
+    };
+
+    const compressImage = async (f: File): Promise<string> => {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const img = new Image();
+          img.src = event.target?.result as string;
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            const MAX_DIM = 1200;
+            if (width > MAX_DIM || height > MAX_DIM) {
+              if (width > height) {
+                height = Math.round((height * MAX_DIM) / width);
+                width = MAX_DIM;
+              } else {
+                width = Math.round((width * MAX_DIM) / height);
+                height = MAX_DIM;
+              }
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(event.target?.result as string);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, width, height);
+            const compressed = canvas.toDataURL('image/jpeg', 0.7);
+            resolve(compressed);
+          };
+          img.onerror = () => resolve(event.target?.result as string);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(f);
+      });
+    };
+
     // Upload file to Firebase Storage
     try {
       const fileRef = ref(storage, `requests/${id}/${Date.now()}_${file.name}`);
@@ -845,15 +892,26 @@ export default function RequestForm() {
         ]);
       } catch (uploadError) {
         console.warn('Error uploading inside RequestForm, using Base64 fallback if small:', uploadError);
-        if (file.size < 800 * 1024) {
-          downloadUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => resolve(reader.result as string);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-          });
+        if (file.type.startsWith('image/')) {
+          try {
+            downloadUrl = await compressImage(file);
+            if (downloadUrl.length > 950 * 1024) {
+              throw new Error('Размер изображения слишком велик даже после сжатия (максимум 700 КБ).');
+            }
+          } catch (compressErr: any) {
+            console.error('Image compression failed', compressErr);
+            if (file.size < 700 * 1024) {
+              downloadUrl = await fileToBase64(file);
+            } else {
+              throw new Error(compressErr.message || 'Размер изображения слишком велик (максимум 700 КБ).');
+            }
+          }
         } else {
-          throw uploadError;
+          if (file.size < 700 * 1024) {
+            downloadUrl = await fileToBase64(file);
+          } else {
+            throw new Error('Размер файла превышает лимит 700 КБ. Пожалуйста, сожмите или выберите файл меньшего размера.');
+          }
         }
       }
 
@@ -867,9 +925,9 @@ export default function RequestForm() {
       await addDoc(collection(db, `requests/${id}/attachments`), attachment);
       setAttachments(prev => [{ id: 'temp-' + Date.now(), ...attachment }, ...prev]);
       toast.success('Файл успешно загружен и прикреплен');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Upload error in RequestForm:', error);
-      toast.error('Ошибка загрузки файла');
+      toast.error(error.message || 'Ошибка загрузки файла');
     }
   };
 

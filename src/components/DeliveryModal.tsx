@@ -110,13 +110,60 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
 
       // 3. Upload file to Firebase/Google Cloud Storage (if attachment exists)
       if (attachment) {
+        const fileToBase64 = (f: File): Promise<string> => {
+          return new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(f);
+          });
+        };
+
+        const compressImage = async (f: File): Promise<string> => {
+          return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+              const img = new Image();
+              img.src = event.target?.result as string;
+              img.onload = () => {
+                const canvas = document.createElement('canvas');
+                let width = img.width;
+                let height = img.height;
+                const MAX_DIM = 1200;
+                if (width > MAX_DIM || height > MAX_DIM) {
+                  if (width > height) {
+                    height = Math.round((height * MAX_DIM) / width);
+                    width = MAX_DIM;
+                  } else {
+                    width = Math.round((width * MAX_DIM) / height);
+                    height = MAX_DIM;
+                  }
+                }
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                  resolve(event.target?.result as string);
+                  return;
+                }
+                ctx.drawImage(img, 0, 0, width, height);
+                const compressed = canvas.toDataURL('image/jpeg', 0.7);
+                resolve(compressed);
+              };
+              img.onerror = () => resolve(event.target?.result as string);
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(f);
+          });
+        };
+
         let finalFileUrl = '';
         try {
           const fileRef = ref(storage, `requests/${request.id}/upd_${Date.now()}_${attachment.name}`);
           const uploadResult = await Promise.race([
             uploadBytes(fileRef, attachment),
             new Promise<any>((_, reject) => 
-              setTimeout(() => reject(new Error('Время ожидания загрузки isteкло')), 3000)
+              setTimeout(() => reject(new Error('Время ожидания загрузки истекло')), 3000)
             )
           ]);
           finalFileUrl = await Promise.race([
@@ -127,19 +174,26 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
           ]);
         } catch (uploadError: any) {
           console.warn('Error uploading UPD to storage, fallback placeholder or Base64 url used:', uploadError);
-          if (attachment.size < 800 * 1024) {
+          if (attachment.type.startsWith('image/')) {
             try {
-              finalFileUrl = await new Promise<string>((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onloadend = () => resolve(reader.result as string);
-                reader.onerror = reject;
-                reader.readAsDataURL(attachment);
-              });
-            } catch (fsErr) {
-              finalFileUrl = previewUrl || '';
+              finalFileUrl = await compressImage(attachment);
+              if (finalFileUrl.length > 950 * 1024) {
+                throw new Error('Размер изображения слишком велик даже после сжатия (максимум 700 KB).');
+              }
+            } catch (compressErr: any) {
+              console.error('Image compression failed', compressErr);
+              if (attachment.size < 700 * 1024) {
+                finalFileUrl = await fileToBase64(attachment);
+              } else {
+                throw new Error(compressErr.message || 'Размер изображения слишком велик (максимум 700 KB).');
+              }
             }
           } else {
-            finalFileUrl = previewUrl || '';
+            if (attachment.size < 700 * 1024) {
+              finalFileUrl = await fileToBase64(attachment);
+            } else {
+              throw new Error('Размер файла превышает лимит 700 KB. Пожалуйста, сожмите или выберите файл меньшего размера.');
+            }
           }
         }
 

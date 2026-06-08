@@ -113,29 +113,81 @@ export default function Companies() {
   const [internalRoles, setInternalRoles] = useState<string[]>(['Генподрядчик']);
   const [internalRequisites, setInternalRequisites] = useState<{ name: string; size: number; base64: string } | null>(null);
 
-  const handleRequisitesUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRequisitesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 1024 * 1024) {
-      toast.error('Размер файла не должен превышать 1 МБ для корректного сохранения в базе.');
-      return;
-    }
+    const fileToBase64 = (f: File): Promise<string> => {
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(f);
+      });
+    };
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64Data = reader.result as string;
+    const compressImage = async (f: File): Promise<string> => {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const img = new Image();
+          img.src = event.target?.result as string;
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            const MAX_DIM = 1200;
+            if (width > MAX_DIM || height > MAX_DIM) {
+              if (width > height) {
+                height = Math.round((height * MAX_DIM) / width);
+                width = MAX_DIM;
+              } else {
+                width = Math.round((width * MAX_DIM) / height);
+                height = MAX_DIM;
+              }
+            }
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(event.target?.result as string);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, width, height);
+            const compressed = canvas.toDataURL('image/jpeg', 0.7);
+            resolve(compressed);
+          };
+          img.onerror = () => resolve(event.target?.result as string);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(f);
+      });
+    };
+
+    try {
+      let base64Data = '';
+      if (file.type.startsWith('image/')) {
+        base64Data = await compressImage(file);
+        if (base64Data.length > 950 * 1024) {
+          throw new Error('Размер изображения слишком велик даже после сжатия (максимум 700 КБ).');
+        }
+      } else {
+        if (file.size < 700 * 1024) {
+          base64Data = await fileToBase64(file);
+        } else {
+          throw new Error('Размер файла превышает лимит 700 КБ. Пожалуйста, сожмите или выберите файл меньшего размера.');
+        }
+      }
+
       setInternalRequisites({
         name: file.name,
         size: file.size,
         base64: base64Data
       });
       toast.success(`Файл карточки "${file.name}" загружен.`);
-    };
-    reader.onerror = () => {
-      toast.error('Не удалось прочитать файл');
-    };
-    reader.readAsDataURL(file);
+    } catch (err: any) {
+      toast.error(err.message || 'Не удалось прочитать файл');
+    }
   };
 
   const downloadRequisites = (requisites?: { name: string; base64: string } | null) => {
