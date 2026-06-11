@@ -15,11 +15,11 @@ import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 
 const resolvedFilename = typeof __filename !== 'undefined'
   ? __filename
-  : fileURLToPath(import.meta.url);
+  : (typeof import.meta !== 'undefined' && import.meta && typeof import.meta.url === 'string' ? fileURLToPath(import.meta.url) : '');
 
 const resolvedDirname = typeof __dirname !== 'undefined'
   ? __dirname
-  : path.dirname(fileURLToPath(import.meta.url));
+  : (typeof import.meta !== 'undefined' && import.meta && typeof import.meta.url === 'string' ? path.dirname(fileURLToPath(import.meta.url)) : '');
 
 let appAdmin;
 try {
