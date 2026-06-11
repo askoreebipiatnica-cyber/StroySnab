@@ -1,26 +1,6 @@
 import fs from 'fs';
-import { initializeApp, getApps, getApp } from 'firebase/app';
-import { 
-  getFirestore, 
-  collection, 
-  doc, 
-  query, 
-  where, 
-  limit, 
-  getDocs, 
-  getDoc, 
-  updateDoc, 
-  addDoc, 
-  onSnapshot, 
-  deleteField,
-  setLogLevel,
-  setDoc
-} from 'firebase/firestore';
-import {
-  getAuth,
-  signInWithCustomToken
-} from 'firebase/auth';
 import admin from 'firebase-admin';
+import { getFirestore as getAdminFirestore, FieldValue } from 'firebase-admin/firestore';
 
 // Define Interface for Request
 interface DirectRequest {
@@ -63,30 +43,22 @@ try {
   }
 }
 
-// Initialize standard client app under name 'Backend' to safely isolate from main client environment
-const app = getApps().find(a => a.name === 'Backend') || initializeApp(firebaseConfig, 'Backend');
-const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-const authInstance = getAuth(app);
-setLogLevel('error');
+// Initialize Admin Firestore instance
+const db = getAdminFirestore(appAdmin, firebaseConfig.firestoreDatabaseId || '(default)');
 
 let isBackendAuthenticated = false;
 
 export async function ensureBackendAuthenticated() {
   if (isBackendAuthenticated) return;
-  console.log("🔐 [Telegram Bot Backend] Аутентификация фоновой службы...");
+  console.log("🔐 [Telegram Bot Backend] Инициализация фоновой службы...");
 
   try {
-    const customToken = await admin.auth().createCustomToken("server-backend-system-uid");
-    const userCredential = await signInWithCustomToken(authInstance, customToken);
-    console.log("✅ [Telegram Bot Backend] Служба успешно авторизована через Custom Token!");
-
-    // Check if the user document exists in Firestore (in case it was deleted manually)
-    const uid = userCredential.user.uid;
-    const userDocRef = doc(db, 'users', uid);
-    const userDocSnap = await getDoc(userDocRef);
-    if (!userDocSnap.exists()) {
+    const uid = "server-backend-system-uid";
+    const userDocRef = db.collection('users').doc(uid);
+    const userDocSnap = await userDocRef.get();
+    if (!userDocSnap.exists) {
       console.log("📝 [Telegram Bot Backend] Документ службы в Firestore отсутствует. Создание...");
-      await setDoc(userDocRef, {
+      await userDocRef.set({
         uid: uid,
         email: "backend-system@stroysnab.service",
         fullName: "Super Administrator Backend (TG)",
@@ -99,7 +71,7 @@ export async function ensureBackendAuthenticated() {
     }
     isBackendAuthenticated = true;
   } catch (error: any) {
-    console.error("❌ [Telegram Bot Backend] Ошибка авторизации:", error);
+    console.error("❌ [Telegram Bot Backend] Ошибка инициализации:", error);
   }
 }
 
@@ -188,8 +160,7 @@ _После привязки мы сможем оперативно утверж
 
     try {
       // Find user document in Firestore with this tgLinkCode
-      const usersQuery = query(collection(db, 'users'), where('tgLinkCode', '==', code), limit(1));
-      const usersSnap = await getDocs(usersQuery);
+      const usersSnap = await db.collection('users').where('tgLinkCode', '==', code).limit(1).get();
 
       if (usersSnap.empty) {
         return `❌ Истекший или неверный код привязки *${code}*.\nСгенерируйте новый код в Личном кабинете на Сайте и повторите попытку.`;
@@ -199,10 +170,10 @@ _После привязки мы сможем оперативно утверж
       const userData = userDoc.data();
 
       // Update user doc with telegramChatId and clean code
-      await updateDoc(doc(db, 'users', userDoc.id), {
+      await db.collection('users').doc(userDoc.id).update({
         telegramChatId: String(chatId),
-        tgLinkCode: deleteField(),
-        tgLinkCodeExpires: deleteField()
+        tgLinkCode: FieldValue.delete(),
+        tgLinkCodeExpires: FieldValue.delete()
       });
 
       // Send greeting notification to confirm
@@ -228,8 +199,7 @@ _Теперь, когда наступит шаг вашей очереди со
 export async function handleApprovalAction(chatId: string | number, action: 'approve' | 'reject', requestId: string): Promise<{ success: boolean; text: string }> {
   try {
     // 1. Identify active user by telegramChatId
-    const usersQuery = query(collection(db, 'users'), where('telegramChatId', '==', String(chatId)), limit(1));
-    const usersSnap = await getDocs(usersQuery);
+    const usersSnap = await db.collection('users').where('telegramChatId', '==', String(chatId)).limit(1).get();
 
     if (usersSnap.empty) {
       return { success: false, text: `❌ Ошибка доступа: Ваш Telegram Chat ID (${chatId}) не привязан ни к одному аккаунту в Firestore.` };
@@ -241,10 +211,10 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
     const userName = userProfile.fullName;
 
     // 2. Load Request data
-    const reqRef = doc(db, 'requests', requestId);
-    const reqSnap = await getDoc(reqRef);
+    const reqRef = db.collection('requests').doc(requestId);
+    const reqSnap = await reqRef.get();
 
-    if (!reqSnap.exists()) {
+    if (!reqSnap.exists) {
       return { success: false, text: `❌ Ошибка: Заявка с ID *${requestId}* не найдена в базе данных.` };
     }
 
@@ -256,12 +226,12 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
 
     if (action === 'reject') {
       // Perform rejection
-      await updateDoc(reqRef, {
+      await reqRef.update({
         status: 'rejected'
       });
 
       // Write action audit log in Firestore
-      await addDoc(collection(db, `requests/${requestId}/logs`), {
+      await db.collection(`requests/${requestId}/logs`).add({
         userId,
         userName,
         action: 'отклонение',
@@ -271,7 +241,7 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
 
       // Notify the Author
       if (request.authorId) {
-        await addDoc(collection(db, 'notifications'), {
+        await db.collection('notifications').add({
           userId: request.authorId,
           title: `Заявка №${request.requestNumber} отклонена в Telegram`,
           message: `Заявка на материал "${request.requestTitle}" была отклонена. Действие совершил: ${userName}`,
@@ -306,7 +276,7 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
       updateFields.pmApprovedAt = new Date().toISOString();
       updated = true;
 
-      await addDoc(collection(db, `requests/${requestId}/logs`), {
+      await db.collection(`requests/${requestId}/logs`).add({
         userId,
         userName,
         action: 'согласование (ПМ)',
@@ -323,7 +293,7 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
       updateFields.adminApprovedAt = new Date().toISOString();
       updated = true;
 
-      await addDoc(collection(db, `requests/${requestId}/logs`), {
+      await db.collection(`requests/${requestId}/logs`).add({
         userId,
         userName,
         action: 'согласование (Админ)',
@@ -346,12 +316,12 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
       updateFields.status = 'pending';
     }
 
-    await updateDoc(reqRef, updateFields);
+    await reqRef.update(updateFields);
 
     // Notify author on status updates
     if (request.authorId) {
       const finalStatusName = pmApproved && adminApproved ? 'Согласована' : 'На согласовании (Админ)';
-      await addDoc(collection(db, 'notifications'), {
+      await db.collection('notifications').add({
         userId: request.authorId,
         title: `Заявка №${request.requestNumber} согласована в Telegram`,
         message: `Новый этап согласования! Согласователь: ${userName}. Текущий статус: ${finalStatusName}`,
@@ -387,12 +357,11 @@ export async function startTelegramNotificationMonitor() {
   await ensureBackendAuthenticated();
   
   // Real-time Firestore snapshot listener to identify pending requests automatically
-  const pendingRequestsQuery = query(collection(db, 'requests'), where('status', '==', 'pending'));
-  onSnapshot(pendingRequestsQuery, async (snapshot) => {
+  const pendingRequestsQuery = db.collection('requests').where('status', '==', 'pending');
+  pendingRequestsQuery.onSnapshot(async (snapshot) => {
     if (snapshot.empty) return;
 
-    const usersQuery = query(collection(db, 'users'), where('telegramChatId', '>=', ''));
-    const usersCacheSnap = await getDocs(usersQuery);
+    const usersCacheSnap = await db.collection('users').where('telegramChatId', '>=', '').get();
     if (usersCacheSnap.empty) return;
 
     const linkedUsers = usersCacheSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));

@@ -97,7 +97,7 @@ export default function Layout() {
             <div className="w-8 h-8 bg-primary-900 rounded-lg flex items-center justify-center">
               <Package className="w-5 h-5 text-white" />
             </div>
-            <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">СтройСнаб</h1>
+            <h1 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">Снаб-Эксперт</h1>
           </div>
 
           <nav className="flex-1 px-4 space-y-1">

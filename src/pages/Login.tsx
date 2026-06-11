@@ -152,7 +152,7 @@ export default function Login() {
       if (!userDoc.exists()) {
         const companyId = 'shared-stroysnab-company-id';
         await setDoc(doc(db, 'companies', companyId), {
-          name: 'СтройСнаб',
+          name: 'Снаб-Эксперт',
           createdAt: new Date().toISOString()
         });
         await setDoc(doc(db, 'users', userCred.user.uid), {
@@ -172,7 +172,7 @@ export default function Login() {
           const userCred = await createUserWithEmailAndPassword(auth, 'admin@system.local', '012656');
           const companyId = 'shared-stroysnab-company-id';
           await setDoc(doc(db, 'companies', companyId), {
-            name: 'СтройСнаб',
+            name: 'Снаб-Эксперт',
             createdAt: new Date().toISOString()
           });
           await setDoc(doc(db, 'users', userCred.user.uid), {
@@ -209,7 +209,7 @@ export default function Login() {
       if (!userDoc.exists()) {
         const companyId = 'shared-stroysnab-company-id';
         await setDoc(doc(db, 'companies', companyId), {
-          name: 'СтройСнаб',
+          name: 'Снаб-Эксперт',
           createdAt: new Date().toISOString()
         });
         await setDoc(doc(db, 'users', userCred.user.uid), {
@@ -228,7 +228,7 @@ export default function Login() {
           const userCred = await createUserWithEmailAndPassword(auth, 'leglaspb@gmail.com', '012656');
           const companyId = 'shared-stroysnab-company-id';
           await setDoc(doc(db, 'companies', companyId), {
-            name: 'СтройСнаб',
+            name: 'Снаб-Эксперт',
             createdAt: new Date().toISOString()
           });
           await setDoc(doc(db, 'users', userCred.user.uid), {
@@ -262,7 +262,7 @@ export default function Login() {
           <div className="w-12 h-12 bg-white/10 rounded-xl flex items-center justify-center mx-auto mb-4 border border-white/20">
             <Package className="w-7 h-7 text-white" />
           </div>
-          <h2 className="text-2xl font-bold tracking-tight">СтройСнаб</h2>
+          <h2 className="text-2xl font-bold tracking-tight">Снаб-Эксперт</h2>
           <p className="text-slate-400 mt-1 text-xs">Система управления снабжением</p>
           {inviteCompanyName && (
             <div className="mt-4 px-4 py-2.5 bg-sky-500/10 border border-sky-550/20 rounded-xl text-sky-400 font-extrabold text-[10px] uppercase tracking-widest leading-normal animate-pulse">

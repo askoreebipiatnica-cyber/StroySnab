@@ -154,7 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             getDoc(compRef).then((compSnap) => {
               if (!compSnap.exists()) {
                 setDoc(compRef, {
-                  name: 'СтройСнаб',
+                  name: 'Снаб-Эксперт',
                   createdAt: new Date().toISOString(),
                   settings: {
                     currency: 'RUB',

@@ -524,7 +524,7 @@ export default function Companies() {
   const openMailComposer = (email: string) => {
     setMailTo(email);
     setMailSubject('Официальный запрос по проекту');
-    setMailBody(`Здравствуйте!\n\nПросим Вас предоставить информацию по нашей заявке на объекте.\n\nС уважением,\n${profile?.fullName || 'СтройСнаб'}`);
+    setMailBody(`Здравствуйте!\n\nПросим Вас предоставить информацию по нашей заявке на объекте.\n\nС уважением,\n${profile?.fullName || 'Снаб-Эксперт'}`);
     setMailAttachments([]);
     setIsMailModalOpen(true);
   };

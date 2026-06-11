@@ -11,9 +11,7 @@ import {
 } from "./src/server/telegramBot";
 import admin from "firebase-admin";
 import firebaseConfig from "./firebase-applet-config.json";
-import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore, doc, getDoc, setDoc, deleteDoc, writeBatch, collection, getDocs } from 'firebase/firestore';
-import { getAuth, signInWithCustomToken } from 'firebase/auth';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,23 +29,17 @@ try {
   }
 }
 
-// Initialize client-side SDK on the server side
-const clientApp = getApps().find(a => a.name === 'ServerClient') || initializeApp(firebaseConfig, 'ServerClient');
-const clientDb = getFirestore(clientApp, firebaseConfig.firestoreDatabaseId);
-const clientAuth = getAuth(clientApp);
+// Initialize admin database
+const dbAdmin = getAdminFirestore(appAdmin, firebaseConfig.firestoreDatabaseId || '(default)');
 
-let isClientAuthenticated = false;
-
-async function ensureClientAuth() {
-  if (isClientAuthenticated) return;
-
+let isSystemUserChecked = false;
+async function ensureSystemUserExists() {
+  if (isSystemUserChecked) return;
   try {
-    const customToken = await admin.auth().createCustomToken("server-backend-system-uid");
-    const userCred = await signInWithCustomToken(clientAuth, customToken);
-    const serverUserRef = doc(clientDb, 'users', 'server-backend-system-uid');
-    const snap = await getDoc(serverUserRef);
-    if (!snap.exists()) {
-      await setDoc(serverUserRef, {
+    const serverUserRef = dbAdmin.collection('users').doc('server-backend-system-uid');
+    const snap = await serverUserRef.get();
+    if (!snap.exists) {
+      await serverUserRef.set({
         uid: 'server-backend-system-uid',
         role: 'super_admin',
         email: 'backend-system@stroysnab.service',
@@ -56,13 +48,11 @@ async function ensureClientAuth() {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       });
-      console.log("✅ [Server Backend] Created user document for authenticated super admin!");
+      console.log("✅ [Server Backend] Created user document for server-backend-system-uid!");
     }
-    isClientAuthenticated = true;
-    console.log("✅ [Server Backend] Client-side SDK successfully authenticated via Firebase Admin Custom Token!");
+    isSystemUserChecked = true;
   } catch (error: any) {
-    console.error("❌ [Server Backend] Error authenticating client-side SDK with Custom Token:", error);
-    throw error;
+    console.error("❌ [Server Backend] Error ensuring system user exists:", error);
   }
 }
 
@@ -77,9 +67,9 @@ async function getAuthenticatedUser(req: express.Request) {
       const decodedToken = await admin.auth().verifyIdToken(token);
       uid = decodedToken.uid;
       
-      await ensureClientAuth();
-      const userDocSnap = await getDoc(doc(clientDb, 'users', uid));
-      if (userDocSnap.exists()) {
+      await ensureSystemUserExists();
+      const userDocSnap = await dbAdmin.collection('users').doc(uid).get();
+      if (userDocSnap.exists) {
         const userData = userDocSnap.data();
         const rawRole = userData?.role || 'user';
         if (rawRole === 'super_admin' || rawRole === 'superadmin') {
@@ -142,10 +132,10 @@ async function startServer() {
     }
 
     try {
-      await ensureClientAuth();
-      const userRef = doc(clientDb, "users", id);
-      const userDocSnap = await getDoc(userRef);
-      if (!userDocSnap.exists()) {
+      await ensureSystemUserExists();
+      const userRef = dbAdmin.collection("users").doc(id);
+      const userDocSnap = await userRef.get();
+      if (!userDocSnap.exists) {
         return res.status(404).json({ error: "User not found" });
       }
 
@@ -154,9 +144,9 @@ async function startServer() {
         return res.status(403).json({ error: "Admin cannot delete Super Admin" });
       }
 
-      await deleteDoc(userRef);
+      await userRef.delete();
       if (userData?.customId) {
-        await deleteDoc(doc(clientDb, "public_id_map", userData.customId));
+        await dbAdmin.collection("public_id_map").doc(userData.customId).delete();
       }
 
       res.status(200).json({ success: true, message: "User deleted successfully" });
@@ -180,10 +170,10 @@ async function startServer() {
     }
 
     try {
-      await ensureClientAuth();
-      const docRef = doc(clientDb, "contractors", id);
-      const docSnap = await getDoc(docRef);
-      if (!docSnap.exists()) {
+      await ensureSystemUserExists();
+      const docRef = dbAdmin.collection("contractors").doc(id);
+      const docSnap = await docRef.get();
+      if (!docSnap.exists) {
         return res.status(404).json({ error: "Contractor not found" });
       }
 
@@ -191,7 +181,7 @@ async function startServer() {
       const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
 
       if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
-        await deleteDoc(docRef);
+        await docRef.delete();
         return res.status(200).json({ success: true, message: "Contractor deleted successfully" });
       }
 
@@ -216,10 +206,10 @@ async function startServer() {
     }
 
     try {
-      await ensureClientAuth();
-      const docRef = doc(clientDb, "suppliers", id);
-      const docSnap = await getDoc(docRef);
-      if (!docSnap.exists()) {
+      await ensureSystemUserExists();
+      const docRef = dbAdmin.collection("suppliers").doc(id);
+      const docSnap = await docRef.get();
+      if (!docSnap.exists) {
         return res.status(404).json({ error: "Supplier not found" });
       }
 
@@ -227,7 +217,7 @@ async function startServer() {
       const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
 
       if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
-        await deleteDoc(docRef);
+        await docRef.delete();
         return res.status(200).json({ success: true, message: "Supplier deleted successfully" });
       }
 
@@ -252,10 +242,10 @@ async function startServer() {
     }
 
     try {
-      await ensureClientAuth();
-      const docRef = doc(clientDb, "requests", id);
-      const docSnap = await getDoc(docRef);
-      if (!docSnap.exists()) {
+      await ensureSystemUserExists();
+      const docRef = dbAdmin.collection("requests").doc(id);
+      const docSnap = await docRef.get();
+      if (!docSnap.exists) {
         return res.status(404).json({ error: "Request not found" });
       }
 
@@ -263,11 +253,11 @@ async function startServer() {
       const docOwnerId = data?.userId || data?.authorId || data?.createdBy;
 
       if (role === 'superadmin' || role === 'admin' || (role === 'user' && docOwnerId === uid)) {
-        const itemsSnap = await getDocs(collection(clientDb, `requests/${id}/items`));
-        const logsSnap = await getDocs(collection(clientDb, `requests/${id}/logs`));
-        const attsSnap = await getDocs(collection(clientDb, `requests/${id}/attachments`));
+        const itemsSnap = await dbAdmin.collection(`requests/${id}/items`).get();
+        const logsSnap = await dbAdmin.collection(`requests/${id}/logs`).get();
+        const attsSnap = await dbAdmin.collection(`requests/${id}/attachments`).get();
         
-        const batch = writeBatch(clientDb);
+        const batch = dbAdmin.batch();
         itemsSnap.docs.forEach(d => batch.delete(d.ref));
         logsSnap.docs.forEach(d => batch.delete(d.ref));
         attsSnap.docs.forEach(d => batch.delete(d.ref));

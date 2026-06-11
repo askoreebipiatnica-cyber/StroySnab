@@ -65,7 +65,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       if (permission === 'granted') {
         setNotificationsEnabled(true);
         toast.success('Уведомления успешно включены!');
-        new Notification('СтройСнаб Плюс', {
+        new Notification('Снаб-Эксперт', {
           body: 'Теперь вы будете получать уведомления о статусах ваших заявок',
           icon: '/favicon.ico'
         });
@@ -103,7 +103,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 </div>
                 <div>
                   <h2 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-widest">Настройки</h2>
-                  <p className="text-xs text-slate-500 font-medium">Конфигурация системы СтройСнаб</p>
+                  <p className="text-xs text-slate-500 font-medium">Конфигурация системы Снаб-Эксперт</p>
                 </div>
               </div>
               <button 
@@ -203,7 +203,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                     <div className="flex items-start gap-3 text-slate-500">
                       <Smartphone className="w-5 h-5 flex-shrink-0 mt-0.5" />
                       <p className="text-[11px] leading-relaxed">
-                        Приложение СтройСнаб использует камеру для мгновенной загрузки фотографий документов и доставок. 
+                        Приложение Снаб-Эксперт использует камеру для мгновенной загрузки фотографий документов и доставок. 
                         Если у вас возникли проблемы, убедитесь, что в настройках браузера разрешен доступ к медиа-устройствам для этого ресурса.
                       </p>
                     </div>
@@ -245,7 +245,7 @@ export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             <div className="p-8 bg-slate-50 dark:bg-slate-800/30 border-t border-slate-100 dark:border-slate-800">
                <div className="flex flex-col md:flex-row items-center justify-between gap-4">
                   <p className="text-[10px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-widest text-center md:text-left">
-                    Версия 1.4.2 • СтройСнаб Плюс
+                    Версия 1.4.2 • Снаб-Эксперт
                   </p>
                   <button 
                     onClick={onClose}

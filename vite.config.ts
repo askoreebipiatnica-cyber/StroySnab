@@ -16,8 +16,8 @@ export default defineConfig(({mode}) => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
         },
         manifest: {
-          name: 'СтройСнаб',
-          short_name: 'СтройСнаб',
+          name: 'Снаб-Эксперт',
+          short_name: 'Снаб-Эксперт',
           description: 'Система управления снабжением',
           theme_color: '#ffffff',
           icons: [
