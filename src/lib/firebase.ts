@@ -35,19 +35,16 @@ console.error = function (...args) {
 
 let dbInstance;
 try {
-  // To avoid internal 'getOrInitService' errors caused by HMR or double-initializing
-  // we first check if Firestore has already been initialized on our app instance:
-  dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  // To enable robust offline capability, we must call initializeFirestore first
+  // with persistentLocalCache configured. If it has already been initialized
+  // (e.g. during dev/HMR), we fall back to getFirestore.
+  dbInstance = initializeFirestore(app, {
+    localCache: persistentLocalCache({
+      tabManager: persistentMultipleTabManager()
+    })
+  }, firebaseConfig.firestoreDatabaseId);
 } catch (e) {
-  try {
-    dbInstance = initializeFirestore(app, {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager()
-      })
-    }, firebaseConfig.firestoreDatabaseId);
-  } catch (initErr) {
-    dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-  }
+  dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 }
 
 export const db = dbInstance;
