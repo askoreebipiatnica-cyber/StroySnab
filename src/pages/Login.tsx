@@ -268,26 +268,28 @@ export default function Login() {
           )}
         </div>
 
-        <div className="p-8 pb-0 grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={loginAsAdmin}
-            disabled={loading}
-            className="w-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold py-2.5 rounded-xl transition-all border-2 border-slate-900 dark:border-slate-700 flex items-center justify-center gap-2 group shadow-[3px_3px_0px_0px_rgba(15,23,42,1)] dark:shadow-[3px_3px_0px_0px_rgba(30,41,59,1)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none text-xs"
-          >
-            <LogIn className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-            СОТРУДНИКИ
-          </button>
-          <button
-            type="button"
-            onClick={loginAsSuperAdmin}
-            disabled={loading}
-            className="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold py-2.5 rounded-xl transition-all border-2 border-slate-900 dark:border-slate-100 flex items-center justify-center gap-2 group shadow-[3px_3px_0px_0px_rgba(15,23,42,0.3)] dark:shadow-[3px_3px_0px_0px_rgba(255,255,255,0.15)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none text-xs"
-          >
-            <LogIn className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-            АДМИН
-          </button>
-        </div>
+        {searchParams.get('dev') === 'true' && (
+          <div className="p-8 pb-0 grid grid-cols-1 sm:grid-cols-2 gap-3 animate-fade-in">
+            <button
+              type="button"
+              onClick={loginAsAdmin}
+              disabled={loading}
+              className="w-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-bold py-2.5 rounded-xl transition-all border-2 border-slate-900 dark:border-slate-700 flex items-center justify-center gap-2 group shadow-[3px_3px_0px_0px_rgba(15,23,42,1)] dark:shadow-[3px_3px_0px_0px_rgba(30,41,59,1)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none text-xs"
+            >
+              <LogIn className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+              СОТРУДНИКИ (DEV)
+            </button>
+            <button
+              type="button"
+              onClick={loginAsSuperAdmin}
+              disabled={loading}
+              className="w-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold py-2.5 rounded-xl transition-all border-2 border-slate-900 dark:border-slate-100 flex items-center justify-center gap-2 group shadow-[3px_3px_0px_0px_rgba(15,23,42,0.3)] dark:shadow-[3px_3px_0px_0px_rgba(255,255,255,0.15)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none text-xs"
+            >
+              <LogIn className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+              АДМИН (DEV)
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleAuth} className="p-8 space-y-4">
           <div className="space-y-4">

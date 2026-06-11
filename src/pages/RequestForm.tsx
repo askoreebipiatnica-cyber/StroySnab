@@ -625,39 +625,43 @@ export default function RequestForm() {
       updatedAt: new Date().toISOString()
     };
 
-    if (!navigator.onLine) {
-      try {
-        const localRequest = {
-          title: title.trim(),
-          projectId,
-          projectName,
-          budgetCodeId,
-          budgetCode,
-          deliveryDate,
-          comment,
-          items: data.map(({ materialName, quantity, unit }) => ({ materialName, quantity: Number(quantity), unit })),
-          createdAt: new Date().toISOString(),
-          companyId: activeCompId,
-          authorName: profile.fullName,
-          authorId: profile.uid,
-          status: 'pending' as const
-        };
+    // Save form data temporarily in IndexedDB before attempting to sync with Firestore
+    const localRequest = {
+      number: finalRequestNumber,
+      title: title.trim(),
+      projectId,
+      projectName,
+      budgetCodeId,
+      budgetCode,
+      deliveryDate,
+      comment,
+      items: data.map(({ materialName, quantity, unit, supplierName, article, note, index }) => ({
+        materialName,
+        quantity: Number(quantity),
+        unit,
+        supplierName: supplierName || '',
+        article: article || '',
+        note: note || '',
+        index: index || 1
+      })),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      companyId: activeCompId,
+      authorName: requestData.authorName,
+      authorId: requestData.authorId,
+      status: finalStatus as any,
+      pmApproved: finalPmApproved,
+      pmApproverName: finalPmApproverName,
+      adminApproved: finalAdminApproved,
+      adminApproverName: finalAdminApproverName
+    };
 
-        const localId = await offlineStore.saveRequest(localRequest);
-        toast.success(`Заявка сохранена офлайн в IndexedDB (буфер №ОФ-${localId})! Она автоматически загрузится в облако при обнаружении сети на стройке.`, {
-          duration: 8000,
-          icon: '📦'
-        });
-        
-        localStorage.removeItem('stroy_current_draft');
-        navigate('/requests');
-        return;
-      } catch (err: any) {
-        console.error("Local-first IndexedDB save failed:", err);
-        toast.error('Не удалось сохранить локально: ' + err.message);
-        setLoading(false);
-        return;
-      }
+    let localId: number | null = null;
+    try {
+      localId = await offlineStore.saveRequest(localRequest);
+      console.log("💾 Form data temporarily saved in IndexedDB with local id:", localId);
+    } catch (err: any) {
+      console.error("Local-first IndexedDB save failed:", err);
     }
 
     try {
@@ -692,7 +696,13 @@ export default function RequestForm() {
         createdAt: new Date().toISOString()
       });
 
-      toast.success('Сохранено успешно!');
+      // Clear the temporary IndexedDB cache on successful cloud write
+      if (localId !== null) {
+        await offlineStore.deleteRequest(localId);
+        console.log("🗑️ Deleted synchronized IndexedDB temporary cache.");
+      }
+
+      toast.success('Сохранено успешно в облако!');
 
       // Notification Logic
       if (finalStatus !== status) {
@@ -700,7 +710,7 @@ export default function RequestForm() {
         if (profile.uid !== requestData.authorId) {
           await createNotification({
             userId: requestData.authorId,
-            title: `Статус заявки №${requestNumber} изменен`,
+            title: `Статус заявки №${finalRequestNumber} изменен`,
             message: `Новый статус: ${statusLabels[finalStatus] || finalStatus}. Изменил: ${profile.fullName}`,
             type: 'status_change',
             link: `/requests/${requestId}`,
@@ -712,13 +722,13 @@ export default function RequestForm() {
         if (finalStatus === 'pending') {
           await notifyCompanyRole(activeCompId, 'admin', {
             title: 'Новая заявка на согласование',
-            message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
+            message: `Заявка №${finalRequestNumber} от ${requestData.authorName} требует вашего внимания.`,
             type: 'approval_required',
             link: `/requests/${requestId}`
           });
           await notifyCompanyRole(activeCompId, 'super_admin', {
             title: 'Новая заявка на согласование',
-            message: `Заявка №${requestNumber} от ${requestData.authorName} требует вашего внимания.`,
+            message: `Заявка №${finalRequestNumber} от ${requestData.authorName} требует вашего внимания.`,
             type: 'approval_required',
             link: `/requests/${requestId}`
           });
@@ -728,8 +738,17 @@ export default function RequestForm() {
       localStorage.removeItem('stroy_current_draft');
       navigate('/requests');
     } catch (error: any) {
-      console.error(error);
-      toast.error('Ошибка сохранения: ' + error.message);
+      console.warn("⚠️ Firestore write failed, utilizing fallback IndexedDB backup:", error);
+      if (localId !== null) {
+        toast.success(`Сохранено локально в IndexedDB (буфер №ОФ-${localId})! Заявка автоматически отправится в облако при обнаружении сети на стройке.`, {
+          duration: 10000,
+          icon: '💾'
+        });
+        localStorage.removeItem('stroy_current_draft');
+        navigate('/requests');
+      } else {
+        toast.error('Ошибка сохранения: ' + error.message);
+      }
     } finally {
       setLoading(false);
     }

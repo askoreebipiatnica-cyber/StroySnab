@@ -3,6 +3,7 @@ import { toast } from 'react-hot-toast';
 
 export interface OfflineRequest {
   id?: string; // local temporary id
+  number?: string;
   title: string;
   projectId: string;
   projectName: string;
@@ -14,12 +15,21 @@ export interface OfflineRequest {
     materialName: string;
     quantity: number;
     unit: string;
+    supplierName?: string;
+    article?: string;
+    note?: string;
+    index?: number;
   }>;
   createdAt: string;
+  updatedAt?: string;
   companyId: string;
   authorName: string;
   authorId: string;
-  status: 'draft' | 'pending';
+  status: 'draft' | 'pending' | 'approved' | 'working' | 'rejected';
+  pmApproved?: boolean;
+  pmApproverName?: string;
+  adminApproved?: boolean;
+  adminApproverName?: string;
 }
 
 const DB_NAME = 'StroySnab_Offline_DB';
@@ -109,14 +119,14 @@ export const offlineStore = {
           // Destructure items and local ID
           const { id, items, ...requestBody } = req;
           
-          // Generate formal sequential number (temporary offline format, will assign proper number on server or use randomized prefix)
-          const finalNumber = `ОФ-${Math.floor(Math.random() * 90000) + 10000}`;
+          // Generate formal sequential number if none exists
+          const finalNumber = requestBody.number || `ОФ-${Math.floor(Math.random() * 90000) + 10000}`;
           
           // 1. Create main request document
           const mainRef = await addDoc(collection(firestoreDb, 'requests'), {
             ...requestBody,
             number: finalNumber,
-            createdAt: new Date().toISOString()
+            createdAt: requestBody.createdAt || new Date().toISOString()
           });
 
           // 2. Create nested items subcollection
