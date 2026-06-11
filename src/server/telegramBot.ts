@@ -1,6 +1,6 @@
 import fs from 'fs';
-import admin from 'firebase-admin';
-import { getFirestore as getAdminFirestore, FieldValue } from 'firebase-admin/firestore';
+import { FieldValue } from "firebase-admin/firestore";
+import { appAdmin, dbAdmin as db, firebaseConfig } from "./firebaseAdmin";
 
 // Define Interface for Request
 interface DirectRequest {
@@ -21,30 +21,6 @@ interface DirectRequest {
   adminApprovedAt?: string;
   [key: string]: any;
 }
-
-// Read firebase applet config to get database id and project id
-let firebaseConfig: any = {};
-try {
-  firebaseConfig = JSON.parse(fs.readFileSync('./firebase-applet-config.json', 'utf8'));
-} catch (configError) {
-  console.error("Could not load firebase-applet-config.json:", configError);
-}
-
-let appAdmin;
-try {
-  appAdmin = admin.apps.length > 0 ? admin.apps[0] : admin.initializeApp({
-    projectId: firebaseConfig.projectId
-  });
-} catch (e: any) {
-  if (e.message.includes("already exists")) {
-    appAdmin = admin.app();
-  } else {
-    console.error("Firebase admin init error in bot:", e);
-  }
-}
-
-// Initialize Admin Firestore instance
-const db = getAdminFirestore(appAdmin, firebaseConfig.firestoreDatabaseId || '(default)');
 
 let isBackendAuthenticated = false;
 
@@ -354,52 +330,53 @@ export async function handleApprovalAction(chatId: string | number, action: 'app
 export async function startTelegramNotificationMonitor() {
   console.log("⚡ [Telegram Bot Engine] Инициализация фоновой службы уведомлений...");
   
-  await ensureBackendAuthenticated();
-  
-  // Real-time Firestore snapshot listener to identify pending requests automatically
-  const pendingRequestsQuery = db.collection('requests').where('status', '==', 'pending');
-  pendingRequestsQuery.onSnapshot(async (snapshot) => {
-    if (snapshot.empty) return;
+  try {
+    await ensureBackendAuthenticated();
+    
+    // Real-time Firestore snapshot listener to identify pending requests automatically
+    const pendingRequestsQuery = db.collection('requests').where('status', '==', 'pending');
+    pendingRequestsQuery.onSnapshot(async (snapshot) => {
+      if (snapshot.empty) return;
 
-    const usersCacheSnap = await db.collection('users').where('telegramChatId', '>=', '').get();
-    if (usersCacheSnap.empty) return;
+      const usersCacheSnap = await db.collection('users').where('telegramChatId', '>=', '').get();
+      if (usersCacheSnap.empty) return;
 
-    const linkedUsers = usersCacheSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const linkedUsers = usersCacheSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
-      snapshot.docs.forEach(async (doc) => {
-        const reqId = doc.id;
-        const request = doc.data() as DirectRequest;
-        
-        const pmApproved = request.pmApproved || false;
-        const adminApproved = request.adminApproved || false;
+        snapshot.docs.forEach(async (doc) => {
+          const reqId = doc.id;
+          const request = doc.data() as DirectRequest;
+          
+          const pmApproved = request.pmApproved || false;
+          const adminApproved = request.adminApproved || false;
 
-        // Build unique cache key to avoid double-sending notifications
-        const currentTargetKey = `${reqId}_pm:${pmApproved}_adm:${adminApproved}`;
-        if (notifiedStore.has(currentTargetKey)) return;
+          // Build unique cache key to avoid double-sending notifications
+          const currentTargetKey = `${reqId}_pm:${pmApproved}_adm:${adminApproved}`;
+          if (notifiedStore.has(currentTargetKey)) return;
 
-        notifiedStore.add(currentTargetKey);
+          notifiedStore.add(currentTargetKey);
 
-        // Determine who to notify
-        linkedUsers.forEach(async (user: any) => {
-          const isUserPM = user.isApprover || user.role === 'super_admin';
-          const isUserAdmin = user.role === 'admin' || user.role === 'super_admin';
-          const chatId = user.telegramChatId;
+          // Determine who to notify
+          linkedUsers.forEach(async (user: any) => {
+            const isUserPM = user.isApprover || user.role === 'super_admin';
+            const isUserAdmin = user.role === 'admin' || user.role === 'super_admin';
+            const chatId = user.telegramChatId;
 
-          if (!chatId) return;
+            if (!chatId) return;
 
-          let shouldNotify = false;
-          let roleLabel = '';
+            let shouldNotify = false;
+            let roleLabel = '';
 
-          if (!pmApproved && isUserPM) {
-            shouldNotify = true;
-            roleLabel = 'Project Manager (PM)';
-          } else if (pmApproved && !adminApproved && isUserAdmin) {
-            shouldNotify = true;
-            roleLabel = 'Администратор (Admin)';
-          }
+            if (!pmApproved && isUserPM) {
+              shouldNotify = true;
+              roleLabel = 'Project Manager (PM)';
+            } else if (pmApproved && !adminApproved && isUserAdmin) {
+              shouldNotify = true;
+              roleLabel = 'Администратор (Admin)';
+            }
 
-          if (shouldNotify) {
-            const messageText = `🔔 *Новая заявка на согласование (${roleLabel})!*
+            if (shouldNotify) {
+              const messageText = `🔔 *Новая заявка на согласование (${roleLabel})!*
 
 *Заявка №:* ${request.requestNumber || '—'}
 *Название:* ${request.requestTitle || 'Без названия'}
@@ -412,23 +389,26 @@ export async function startTelegramNotificationMonitor() {
 
 Примите решение мгновенно с помощью кнопок ниже:`;
 
-            const inlineKeyboard = {
-              inline_keyboard: [
-                [
-                  { text: '✅ Одобрить', callback_data: `approve_${reqId}` },
-                  { text: '❌ Отклонить', callback_data: `reject_${reqId}` }
+              const inlineKeyboard = {
+                inline_keyboard: [
+                  [
+                    { text: '✅ Одобрить', callback_data: `approve_${reqId}` },
+                    { text: '❌ Отклонить', callback_data: `reject_${reqId}` }
+                  ]
                 ]
-              ]
-            };
+              };
 
-            // Dispatch to real Telegram if configured
-            await sendRealTelegramMessage(chatId, messageText, inlineKeyboard);
-          }
+              // Dispatch to real Telegram if configured
+              await sendRealTelegramMessage(chatId, messageText, inlineKeyboard);
+            }
+          });
         });
+      }, (error) => {
+        console.error("Error in Telegram request monitor snapshot listener:", error);
       });
-    }, (error) => {
-      console.error("Error in Telegram request monitor snapshot listener:", error);
-    });
+  } catch (err: any) {
+    console.error("❌ [Telegram Bot Engine] Не удалось запустить фоновую службу уведомлений:", err.message || err);
+  }
 }
 
 /**

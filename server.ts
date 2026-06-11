@@ -10,32 +10,7 @@ import {
   startTelegramPolling 
 } from "./src/server/telegramBot";
 import admin from "firebase-admin";
-import firebaseConfig from "./firebase-applet-config.json";
-import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
-
-const resolvedFilename = typeof __filename !== 'undefined'
-  ? __filename
-  : (typeof import.meta !== 'undefined' && import.meta && typeof import.meta.url === 'string' ? fileURLToPath(import.meta.url) : '');
-
-const resolvedDirname = typeof __dirname !== 'undefined'
-  ? __dirname
-  : (typeof import.meta !== 'undefined' && import.meta && typeof import.meta.url === 'string' ? path.dirname(fileURLToPath(import.meta.url)) : '');
-
-let appAdmin;
-try {
-  appAdmin = admin.apps.length > 0 ? admin.apps[0] : admin.initializeApp({
-    projectId: firebaseConfig.projectId
-  });
-} catch (e: any) {
-  if (e.message.includes("already exists")) {
-    appAdmin = admin.app();
-  } else {
-    console.error("Firebase admin init error:", e);
-  }
-}
-
-// Initialize admin database
-const dbAdmin = getAdminFirestore(appAdmin, firebaseConfig.firestoreDatabaseId || '(default)');
+import { appAdmin, dbAdmin, firebaseConfig } from "./src/server/firebaseAdmin";
 
 let isSystemUserChecked = false;
 async function ensureSystemUserExists() {
