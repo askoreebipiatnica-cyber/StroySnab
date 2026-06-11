@@ -13,8 +13,13 @@ import admin from "firebase-admin";
 import firebaseConfig from "./firebase-applet-config.json";
 import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const resolvedFilename = typeof __filename !== 'undefined'
+  ? __filename
+  : fileURLToPath(import.meta.url);
+
+const resolvedDirname = typeof __dirname !== 'undefined'
+  ? __dirname
+  : path.dirname(fileURLToPath(import.meta.url));
 
 let appAdmin;
 try {
