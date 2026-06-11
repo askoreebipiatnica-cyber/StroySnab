@@ -1,7 +1,7 @@
 # ==========================================================
 # Этап 1: Сборка (Build Stage)
 # ==========================================================
-FROM node:20-alpine AS builder
+FROM node:20-slim AS builder
 
 WORKDIR /app
 
@@ -20,11 +20,14 @@ RUN npm run build
 # ==========================================================
 # Этап 2: Запуск (Runtime Stage)
 # ==========================================================
-FROM node:20-alpine AS runner
+FROM node:20-slim AS runner
+
+# Firestore требует системные сертификаты для gRPC-соединений
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Устанавливаем переменную окружения для продакшена
+# Устанавливаем переменные окружения для продакшена
 ENV NODE_ENV=production
 ENV PORT=3000
 
@@ -34,9 +37,12 @@ COPY package*.json ./
 # Устанавливаем только production-зависимости (без devDependencies)
 RUN npm ci --omit=dev
 
-# Копируем скомпилированные артефакты и файл конфигурации Firebase из этапа сборки
+# Копируем скомпилированные артефакты из этапа сборки
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/firebase-applet-config.json ./firebase-applet-config.json
+
+# Безопасно копируем конфигурации, переменные окружения и файлы сервисных аккаунтов.
+# Использование масок и перечисление вместе с гарантированно существующим файлом предотвращает ошибку сборки, если опциональные файлы (.env, json) отсутствуют.
+COPY --from=builder /app/firebase-applet-config.json /app/.en[v] /app/*service-account*.jso[n] /app/*service_account*.jso[n] /app/service-account*.jso[n] ./
 
 # Открываем порт, на котором слушает наше приложение
 EXPOSE 3000

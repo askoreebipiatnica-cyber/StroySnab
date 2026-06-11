@@ -140,8 +140,6 @@ export default function Login() {
   };
 
   const loginAsAdmin = async () => {
-    setEmail('admin');
-    setPassword('012656');
     // We can't call handleAuth directly easily because of e.preventDefault()
     // So we just call the logic or use a timeout to let state update if we were to trigger a submit
     // But better to just run the login logic here
@@ -200,8 +198,6 @@ export default function Login() {
   };
 
   const loginAsSuperAdmin = async () => {
-    setEmail('leglaspb@gmail.com');
-    setPassword('012656');
     setLoading(true);
     try {
       const userCred = await signInWithEmailAndPassword(auth, 'leglaspb@gmail.com', '012656');
