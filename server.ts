@@ -3,12 +3,6 @@ import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { fileURLToPath } from "url";
-import { 
-  handleBotTextMessage, 
-  handleApprovalAction, 
-  startTelegramNotificationMonitor, 
-  startTelegramPolling 
-} from "./src/server/telegramBot";
 import admin from "firebase-admin";
 import { appAdmin, dbAdmin, firebaseConfig } from "./src/server/firebaseAdmin";
 
@@ -380,52 +374,6 @@ async function startServer() {
     }
   });
 
-  // Telegram Integration Config Check
-  app.get("/api/telegram/config", (req, res) => {
-    res.json({ 
-      hasToken: !!process.env.TELEGRAM_BOT_TOKEN,
-      botName: "SnabDeliveryApproveBot"
-    });
-  });
-
-  // Telegram Live Simulator CLI Endpoint
-  app.post("/api/telegram/simulate", async (req, res) => {
-    const authResult = await getAuthenticatedUser(req);
-    if (authResult.error) {
-      return res.status(authResult.status || 401).json({ error: authResult.error });
-    }
-    const { uid, role } = authResult;
-    if (!uid || (role !== 'superadmin' && role !== 'admin')) {
-      return res.status(403).json({ error: "Access denied: simulator requires administrator privileges" });
-    }
-    const { chatId, message, userName } = req.body;
-    try {
-      const responseText = await handleBotTextMessage(chatId || "12345678", message || "/start", userName || "Tester");
-      res.json({ success: true, responseText });
-    } catch (err: any) {
-      res.status(500).json({ success: false, error: err.message });
-    }
-  });
-
-  // Telegram Action Button Click Simulation
-  app.post("/api/telegram/simulate-action", async (req, res) => {
-    const authResult = await getAuthenticatedUser(req);
-    if (authResult.error) {
-      return res.status(authResult.status || 401).json({ error: authResult.error });
-    }
-    const { uid, role } = authResult;
-    if (!uid || (role !== 'superadmin' && role !== 'admin')) {
-      return res.status(403).json({ error: "Access denied: simulator actions require administrator privileges" });
-    }
-    const { chatId, action, requestId } = req.body;
-    try {
-      const result = await handleApprovalAction(chatId || "12345678", action || "approve", requestId);
-      res.json(result);
-    } catch (err: any) {
-      res.status(500).json({ success: false, text: `❌ Ошибка сервера симуляции: ${err.message}` });
-    }
-  });
-
   // Mock Email Notification Endpoint
   // In a real app, this would use nodemailer, SendGrid, or similar.
   app.post("/api/notify-email", (req, res) => {
@@ -452,14 +400,6 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
-    
-    // Start Telegram Services
-    try {
-      startTelegramNotificationMonitor();
-      startTelegramPolling();
-    } catch (e) {
-      console.error("Failed to start Telegram Bot services:", e);
-    }
   });
 }
 
