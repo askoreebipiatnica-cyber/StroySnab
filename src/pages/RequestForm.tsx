@@ -704,6 +704,63 @@ export default function RequestForm() {
 
       toast.success('Сохранено успешно в облако!');
 
+      if (!id) {
+        // Trigger Email and SMS notifications for the employee
+        const email = profile?.personalEmail || '';
+        const phone = profile?.phone || '';
+        
+        let emailSent = false;
+        let smsSent = false;
+
+        const emailSubject = `Заявка №${finalRequestNumber} успешно создана`;
+        const emailBody = `Здравствуйте, ${profile?.fullName || 'сотрудник'}!\n\nВаша заявка №${finalRequestNumber} "${title.trim()}" на проект "${projectName}" успешно создана и отправлена на согласование.\n\nС уважением,\nСистема снабжения СтройСнаб`;
+        const smsMessage = `Заявка №${finalRequestNumber} успешно создана. Тема: ${title.trim()}.`;
+
+        if (email) {
+          try {
+            await fetch('/api/notify-email', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                to: email,
+                subject: emailSubject,
+                body: emailBody
+              })
+            });
+            emailSent = true;
+          } catch (e) {
+            console.error('Error sending email:', e);
+          }
+        }
+
+        if (phone) {
+          try {
+            await fetch('/api/notify-sms', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                to: phone,
+                message: smsMessage
+              })
+            });
+            smsSent = true;
+          } catch (e) {
+            console.error('Error sending SMS:', e);
+          }
+        }
+
+        // Store details in sessionStorage for the bottom popup on the redirect page
+        sessionStorage.setItem('new_request_created_details', JSON.stringify({
+          number: finalRequestNumber,
+          title: title.trim(),
+          projectName: projectName,
+          email: email,
+          phone: phone,
+          emailSent: emailSent,
+          smsSent: smsSent
+        }));
+      }
+
       // Notification Logic
       if (finalStatus !== status) {
         // Notify Author if status changed and current user is not author

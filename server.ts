@@ -383,6 +383,15 @@ async function startServer() {
     res.json({ success: true, message: "Email queued (mocked)" });
   });
 
+  // Mock SMS Notification Endpoint
+  // In a real app, this would integrate with a free/premium gateway like Twilio or SMS.ru
+  app.post("/api/notify-sms", (req, res) => {
+    const { to, message } = req.body;
+    console.log(`[SMS SENDING MOCK] To: ${to}, Message: ${message}`);
+    // Simulate success
+    res.json({ success: true, message: "SMS dispatched successfully (free simulation)" });
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

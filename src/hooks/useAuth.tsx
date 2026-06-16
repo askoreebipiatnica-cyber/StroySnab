@@ -16,6 +16,8 @@ export interface UserProfile {
   telegramChatId?: string;
   tgLinkCode?: string;
   customId?: string;
+  personalEmail?: string;
+  phone?: string;
 }
 
 interface AuthContextType {

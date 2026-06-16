@@ -18,7 +18,10 @@ import {
   ChevronUp,
   Package2,
   PackageCheck,
-  Trash2
+  Trash2,
+  CheckCircle2,
+  Mail,
+  MessageSquare
 } from 'lucide-react';
 import { formatDate, cn } from '../lib/utils';
 import { toast } from 'react-hot-toast';
@@ -86,6 +89,29 @@ export default function Requests() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedItems, setExpandedItems] = useState<any[]>([]);
   const [isMobile, setIsMobile] = useState(() => window.innerWidth < 768);
+
+  const [creationNotification, setCreationNotification] = useState<{
+    number: string;
+    title: string;
+    projectName: string;
+    email: string;
+    phone: string;
+    emailSent: boolean;
+    smsSent: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem('new_request_created_details');
+      if (stored) {
+        const decoded = JSON.parse(stored);
+        setCreationNotification(decoded);
+        sessionStorage.removeItem('new_request_created_details');
+      }
+    } catch (e) {
+      console.error('Error parsing new_request_created_details:', e);
+    }
+  }, []);
 
   useEffect(() => {
     const handleResize = () => {
@@ -1611,6 +1637,105 @@ export default function Requests() {
                   <span>Удалить ({requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r)).length})</span>
                 </button>
               )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Slide-up bottom notification modal */}
+      <AnimatePresence>
+        {creationNotification && (
+          <motion.div
+            initial={{ opacity: 0, y: 100, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 100, scale: 0.95 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 350 }}
+            className="fixed bottom-6 right-6 left-6 md:left-auto md:w-[420px] bg-white dark:bg-slate-900 border border-emerald-500/30 dark:border-emerald-500/20 shadow-2xl rounded-2xl p-5 z-50 overflow-hidden"
+          >
+            {/* Top decorative gradient bar */}
+            <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-400 via-teal-500 to-emerald-600" />
+            
+            <button
+              onClick={() => setCreationNotification(null)}
+              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex gap-4 items-start pt-1">
+              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 rounded-xl shrink-0">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <h3 className="font-extrabold text-base text-slate-900 dark:text-white flex items-center gap-1.5 leading-snug">
+                  Заявка успешно отправлена!
+                </h3>
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200 mt-1">
+                  Заявка: <span className="text-indigo-600 dark:text-indigo-400">№{creationNotification.number}</span>
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate italic">
+                  &ldquo;{creationNotification.title}&rdquo; &bull; {creationNotification.projectName || 'Проект'}
+                </p>
+
+                {/* Dispatch Statuses */}
+                <div className="mt-4 space-y-2.5 border-t border-slate-100 dark:border-slate-800 pt-3">
+                  {/* Email dispatch */}
+                  <div className="flex items-center justify-between text-xs gap-4">
+                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400 min-w-0">
+                      <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
+                      <span className="truncate">
+                        {creationNotification.email ? (
+                          <>Почта: <span className="font-semibold text-slate-800 dark:text-slate-200">{creationNotification.email}</span></>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500 italic">Почта не указана у сотрудника</span>
+                        )}
+                      </span>
+                    </div>
+                    {creationNotification.email ? (
+                      <span className="text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 flex items-center gap-0.5">
+                        <Check className="w-2.5 h-2.5" /> Отправлено
+                      </span>
+                    ) : (
+                      <span className="text-[10px] bg-slate-50 text-slate-500 dark:bg-slate-800 dark:text-slate-400 px-2 py-0.5 rounded-full shrink-0">
+                        Пропущено
+                      </span>
+                    )}
+                  </div>
+
+                  {/* SMS dispatch */}
+                  <div className="flex items-center justify-between text-xs gap-4">
+                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400 min-w-0">
+                      <MessageSquare className="w-4 h-4 text-sky-500 shrink-0" />
+                      <span className="truncate">
+                        {creationNotification.phone ? (
+                          <>Смс: <span className="font-semibold text-slate-800 dark:text-slate-200">{creationNotification.phone}</span></>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-500 italic">Телефон не указан у сотрудника</span>
+                        )}
+                      </span>
+                    </div>
+                    {creationNotification.phone ? (
+                      <span className="text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider shrink-0 flex items-center gap-0.5">
+                        <Check className="w-2.5 h-2.5" /> Отправлено
+                      </span>
+                    ) : (
+                      <span className="text-[10px] bg-slate-50 text-slate-500 dark:bg-slate-800 dark:text-slate-400 px-2 py-0.5 rounded-full shrink-0">
+                        Пропущено
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex justify-end">
+                  <button
+                    onClick={() => setCreationNotification(null)}
+                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white font-extrabold text-[11px] uppercase tracking-wider rounded-xl transition-all shadow-md active:scale-95 cursor-pointer animate-pulse"
+                  >
+                    Понятно
+                  </button>
+                </div>
+              </div>
             </div>
           </motion.div>
         )}

@@ -1,4 +1,4 @@
-import { collection, addDoc, query, where, getDocs, onSnapshot, orderBy, limit, doc, updateDoc } from 'firebase/firestore';
+import { collection, addDoc, query, where, getDocs, onSnapshot, orderBy, limit, doc, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
 
 export interface AppNotification {
@@ -49,6 +49,23 @@ export const notifyCompanyRole = async (companyId: string, role: string, notif: 
 export const markAsRead = async (id: string) => {
   const ref = doc(db, 'notifications', id);
   await updateDoc(ref, { read: true });
+};
+
+export const markAllNotificationsAsRead = async (userId: string) => {
+  try {
+    const q = query(
+      collection(db, 'notifications'),
+      where('userId', '==', userId),
+      where('read', '==', false)
+    );
+    const snap = await getDocs(q);
+    if (snap.empty) return;
+    const batch = writeBatch(db);
+    snap.docs.forEach(d => batch.update(d.ref, { read: true }));
+    await batch.commit();
+  } catch (error) {
+    console.error('Error marking all as read:', error);
+  }
 };
 
 export const requestNotificationPermission = async () => {

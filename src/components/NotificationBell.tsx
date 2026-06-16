@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { collection, query, where, orderBy, onSnapshot, limit } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
-import { Bell, BellRing, X, ExternalLink, ShieldCheck } from 'lucide-react';
-import { AppNotification, markAsRead, requestNotificationPermission, sendBrowserNotification } from '../lib/notifications';
+import { Bell, BellRing, X, ExternalLink, ShieldCheck, CheckCheck } from 'lucide-react';
+import { AppNotification, markAsRead, markAllNotificationsAsRead, requestNotificationPermission, sendBrowserNotification } from '../lib/notifications';
 import { cn, formatDate } from '../lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
@@ -14,6 +14,12 @@ export default function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const [pushStatus, setPushStatus] = useState<NotificationPermission>('default');
   const navigate = useNavigate();
+
+  const notificationsRef = useRef<AppNotification[]>([]);
+  
+  useEffect(() => {
+    notificationsRef.current = notifications;
+  }, [notifications]);
 
   useEffect(() => {
     if ('Notification' in window) {
@@ -31,10 +37,11 @@ export default function NotificationBell() {
 
     const unsubscribe = onSnapshot(q, (snap) => {
       const newNotifs = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppNotification));
+      const oldNotifs = notificationsRef.current;
       
       // Browser notification logic
-      if (notifications.length > 0) {
-        const fresh = newNotifs.find(n => !n.read && !notifications.find(old => old.id === n.id));
+      if (oldNotifs.length > 0) {
+        const fresh = newNotifs.find(n => !n.read && !oldNotifs.find(old => old.id === n.id));
         if (fresh) {
           sendBrowserNotification(fresh.title, { body: fresh.message });
         }
@@ -46,9 +53,15 @@ export default function NotificationBell() {
     });
 
     return () => unsubscribe();
-  }, [profile, notifications.length]);
+  }, [profile]);
 
   const unreadCount = notifications.filter(n => !n.read).length;
+
+  const handleMarkAllAsRead = async () => {
+    if (profile) {
+      await markAllNotificationsAsRead(profile.uid);
+    }
+  };
 
   const handleEnablePush = async () => {
     await requestNotificationPermission();
@@ -94,6 +107,15 @@ export default function NotificationBell() {
               <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                 <h3 className="font-bold text-slate-900">Уведомления</h3>
                 <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button
+                      onClick={handleMarkAllAsRead}
+                      className="p-1 px-2 text-[10px] text-blue-600 hover:text-blue-800 transition-colors bg-blue-50 hover:bg-blue-100 rounded-lg font-bold flex items-center gap-1 shrink-0"
+                      title="Прочитать все"
+                    >
+                      <CheckCheck className="w-3 h-3" /> Прочитать все
+                    </button>
+                  )}
                   {pushStatus !== 'granted' && (
                     <button 
                       onClick={handleEnablePush}
