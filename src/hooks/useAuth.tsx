@@ -142,9 +142,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (docSnap.exists()) {
             const data = docSnap.data();
             const role = (data.role || 'employee') as UserRole;
-            let companyId = 'shared-stroysnab-company-id';
+            let companyId = data.companyId || 'shared-stroysnab-company-id';
 
-            if (data.companyId !== 'shared-stroysnab-company-id') {
+            if (!data.companyId) {
               updateDoc(doc(db, 'users', firebaseUser.uid), { companyId: 'shared-stroysnab-company-id' })
                 .then(() => console.log('Successfully aligned companyId to shared-stroysnab-company-id in Firestore!'))
                 .catch(err => console.error('Error auto-healing companyId:', err));
