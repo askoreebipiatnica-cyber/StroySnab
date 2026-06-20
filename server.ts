@@ -61,18 +61,6 @@ async function getAuthenticatedUser(req: express.Request) {
       return { uid: null, role: null, error: "Invalid or expired token", status: 401 };
     }
   } else {
-    if (process.env.NODE_ENV !== 'production') {
-      uid = req.headers['x-user-id'] as string || null;
-      const rawRole = req.headers['x-user-role'] as string || null;
-      if (rawRole === 'super_admin' || rawRole === 'superadmin') {
-        role = 'superadmin';
-      } else if (rawRole === 'admin') {
-        role = 'admin';
-      } else if (rawRole) {
-        role = 'user';
-      }
-    }
-    
     if (!uid) {
       return { uid: null, role: null, error: "Authentication token required", status: 401 };
     }
@@ -231,12 +219,21 @@ async function startServer() {
         const logsSnap = await dbAdmin.collection(`requests/${id}/logs`).get();
         const attsSnap = await dbAdmin.collection(`requests/${id}/attachments`).get();
         
-        const batch = dbAdmin.batch();
-        itemsSnap.docs.forEach(d => batch.delete(d.ref));
-        logsSnap.docs.forEach(d => batch.delete(d.ref));
-        attsSnap.docs.forEach(d => batch.delete(d.ref));
-        batch.delete(docRef);
-        await batch.commit();
+        // Combine all document references to delete
+        const allRefs: FirebaseFirestore.DocumentReference[] = [];
+        itemsSnap.docs.forEach(d => allRefs.push(d.ref));
+        logsSnap.docs.forEach(d => allRefs.push(d.ref));
+        attsSnap.docs.forEach(d => allRefs.push(d.ref));
+        allRefs.push(docRef);
+
+        // Firestore restricts batch writes to max 500 documents. Commit in chunks of 450 to be safe.
+        const CHUNK_SIZE = 450;
+        for (let i = 0; i < allRefs.length; i += CHUNK_SIZE) {
+          const chunk = allRefs.slice(i, i + CHUNK_SIZE);
+          const batch = dbAdmin.batch();
+          chunk.forEach(ref => batch.delete(ref));
+          await batch.commit();
+        }
 
         return res.status(200).json({ success: true, message: "Request deleted successfully" });
       }
@@ -298,9 +295,12 @@ async function startServer() {
     let lastError: any = null;
 
     while (attempts > 0) {
+      let timeoutId: NodeJS.Timeout | null = null;
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4000); // 4s timeout
+        timeoutId = setTimeout(() => {
+          controller.abort();
+        }, 4000); // 4s timeout
 
         const response = await fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`,
@@ -312,7 +312,11 @@ async function startServer() {
             signal: controller.signal
           }
         );
-        clearTimeout(timeoutId);
+
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
 
         if (!response.ok) {
           throw new Error(`Open-Meteo responded with status ${response.status}`);
@@ -329,6 +333,10 @@ async function startServer() {
         if (attempts > 0) {
           await new Promise(resolve => setTimeout(resolve, 300)); // wait 300ms
         }
+      } finally {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+        }
       }
     }
 
@@ -340,9 +348,12 @@ async function startServer() {
 
   // CBR Currency rates proxy to bypass client-side CORS / network errors
   app.get("/api/rates", async (req, res) => {
+    let timeoutId: NodeJS.Timeout | null = null;
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000); // 4s timeout
+      timeoutId = setTimeout(() => {
+        controller.abort();
+      }, 4000); // 4s timeout
 
       const response = await fetch("https://www.cbr-xml-daily.ru/daily_json.js", {
         headers: {
@@ -351,7 +362,11 @@ async function startServer() {
         },
         signal: controller.signal
       });
-      clearTimeout(timeoutId);
+
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
 
       if (!response.ok) {
         throw new Error(`CBR responded with status ${response.status}`);
@@ -371,6 +386,10 @@ async function startServer() {
         },
         isFallback: true
       });
+    } finally {
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+      }
     }
   });
 
@@ -407,8 +426,9 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+  const HOST = (process.platform === 'win32') ? '127.0.0.1' : '0.0.0.0';
+  app.listen(PORT, HOST, () => {
+    console.log(`Server running on http://${HOST}:${PORT}`);
   });
 }
 
