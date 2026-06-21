@@ -404,154 +404,37 @@ export default function Users() {
         </div>
       </div>
 
-      {/* Tabs navigation for Super Admin */}
-      {isSuperAdmin && (
-        <div className="flex border-b border-slate-200 dark:border-slate-800 gap-6">
-          <button
-            onClick={() => setActiveTab('users')}
-            className={cn(
-              "pb-4 font-black uppercase text-xs tracking-widest border-b-2 transition-all relative cursor-pointer",
-              activeTab === 'users' ? "border-primary-900 text-slate-900 dark:text-white" : "border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            )}
-          >
-            📇 Список сотрудников
-          </button>
-          <button
-            onClick={() => setActiveTab('companies')}
-            className={cn(
-              "pb-4 font-black uppercase text-xs tracking-widest border-b-2 transition-all relative cursor-pointer",
-              activeTab === 'companies' ? "border-primary-900 text-slate-900 dark:text-white" : "border-transparent text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            )}
-          >
-            🏢 Компании и ссылки входа
-          </button>
-        </div>
-      )}
-
-      {activeTab === 'companies' && isSuperAdmin && (
-        <div className="space-y-6">
-          {/* Create Company card */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm animate-in fade-in duration-200">
-            <h3 className="font-extrabold text-lg text-slate-900 dark:text-white mb-2 uppercase tracking-tight flex items-center gap-2">
-              <Building2 className="w-5 h-5 text-primary-900" />
-              Создание новой компании
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 font-medium">Каждая созданная вами компания получит изолированную среду и уникальную защищенную ссылку для входа сотрудников.</p>
-
-            <form onSubmit={handleCreateCompany} className="flex flex-col sm:flex-row gap-4">
-              <input 
-                type="text"
-                required
-                placeholder="Введите название компании (например, ООО СтройРесурс)"
-                value={newCompanyName}
-                onChange={e => setNewCompanyName(e.target.value)}
-                className="flex-1 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl px-5 py-4 outline-none focus:ring-2 focus:ring-primary-900 font-bold text-slate-900 dark:text-white shadow-inner text-sm"
-              />
-              <button
-                type="submit"
-                disabled={loading || !newCompanyName.trim()}
-                className="bg-primary-900 hover:opacity-90 disabled:opacity-50 text-white font-black px-8 py-4 rounded-2xl uppercase tracking-widest text-xs transition-all cursor-pointer active:scale-95"
-              >
-                {loading ? 'Создание...' : 'СОЗДАТЬ КОМПАНИЮ'}
-              </button>
-            </form>
-          </div>
-
-          {/* Companies List and links generator table */}
-          {companies.length === 0 ? (
-            <div className="p-10 text-center bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800">
-              <p className="text-slate-500 font-bold uppercase tracking-widest text-sm">Компаний пока нет</p>
-              <p className="text-xs text-slate-400 mt-1">Добавьте первую компанию, используя форму выше.</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-in fade-in duration-300">
-              {companies.map((company) => {
-                const inviteUrl = `${window.location.origin}/login?company=${company.id}`;
-                return (
-                  <div key={company.id} className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between group">
-                    <div className="space-y-4">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 bg-primary-900/10 dark:bg-primary-900/20 text-primary-900 dark:text-primary-400 rounded-2xl flex items-center justify-center">
-                            <Building2 className="w-6 h-6" />
-                          </div>
-                          <div>
-                            <h4 className="font-extrabold text-slate-900 dark:text-white uppercase tracking-tight leading-snug">{company.name}</h4>
-                            <p className="text-[10px] text-slate-400 font-mono">ID: {company.id}</p>
-                          </div>
-                        </div>
-                        
-                        <button
-                          onClick={() => handleDeleteCompany(company.id, company.name)}
-                          className="text-red-500 hover:text-red-750 dark:text-red-400 dark:hover:text-red-300 p-2 rounded-xl hover:bg-red-50 dark:hover:bg-slate-800 transition-all cursor-pointer"
-                          title="Удалить компанию"
-                        >
-                          <Trash2 className="w-4.5 h-4.5" />
-                        </button>
-                      </div>
-
-                      <div className="space-y-1.5 p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border dark:border-slate-850">
-                        <div className="flex items-center justify-between text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                          <span>Ссылка для быстрого входа сотрудников:</span>
-                        </div>
-                        <input 
-                          type="text" 
-                          readOnly 
-                          value={inviteUrl}
-                          className="w-full bg-transparent text-xs font-mono text-primary-900 dark:text-primary-450 border-none outline-none select-all font-bold"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500 font-bold">
-                        Создана: {company.createdAt ? new Date(company.createdAt).toLocaleDateString() : '—'}
-                      </span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(inviteUrl);
-                          toast.success(`Ссылка для входа в "${company.name}" скопирована!`);
-                        }}
-                        className="bg-primary-900 hover:bg-primary-950 text-white font-black text-[10px] uppercase tracking-widest px-4 py-2.5 rounded-xl transition-all cursor-pointer active:scale-95"
-                      >
-                        📋 СКОПИРОВАТЬ ССЫЛКУ
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
       {activeTab === 'users' && (
         <div className="space-y-6">
-          {/* Company filter dropdown for Super Admin */}
-          {isSuperAdmin && (
+          {/* Company Information & Invite link block */}
+          {isSuperAdmin && selectedCompanyId && (
             <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in duration-200">
-              <div className="space-y-1">
-                <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Показать сотрудников компании:</label>
-                <select
-                  value={selectedCompanyId}
-                  onChange={(e) => setSelectedCompanyId(e.target.value)}
-                  className="w-full sm:w-80 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-900 font-black text-slate-700 dark:text-slate-300 appearance-none shadow-inner cursor-pointer font-bold animate-pulse"
-                >
-                  <option value="">-- Все компании --</option>
-                  {companies.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+              <div className="space-y-1 leading-normal">
+                <span className="text-[10px] font-black text-emerald-500 dark:text-emerald-400 uppercase tracking-widest block">● Полная автономия активна</span>
+                <h4 className="font-extrabold text-slate-900 dark:text-white uppercase tracking-tight text-sm">
+                  Управление сотрудниками: {companies[0]?.name || 'Ваша Компания'}
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Сотрудники регистрируются в рамках вашей изолированной компании.</p>
               </div>
 
-              {selectedCompanyId && (
-                <div className="p-4 bg-sky-500/10 rounded-2xl border border-sky-500/20 text-xs text-sky-600 dark:text-sky-400 font-extrabold max-w-sm">
-                  📢 Ссылка входа для этой компании:
-                  <div className="font-mono mt-1 select-all break-all text-[11px] font-medium text-slate-700 dark:text-slate-300">
+              <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border dark:border-slate-850 flex flex-col gap-2 max-w-md w-full relative">
+                <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider block">Ссылка быстрого входа для сотрудников:</span>
+                <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div className="font-mono select-all break-all text-[10px] text-primary-900 dark:text-primary-450 font-bold overflow-hidden whitespace-nowrap text-ellipsis max-w-[240px]">
                     {`${window.location.origin}/login?company=${selectedCompanyId}`}
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(`${window.location.origin}/login?company=${selectedCompanyId}`);
+                      toast.success('Ссылка входа сотрудников скопирована!');
+                    }}
+                    className="p-1 px-2.5 bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 rounded-lg text-[9px] uppercase font-black tracking-widest transition-all cursor-pointer whitespace-nowrap active:scale-95"
+                  >
+                    Скопировать
+                  </button>
                 </div>
-              )}
+              </div>
             </div>
           )}
 

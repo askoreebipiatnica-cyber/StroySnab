@@ -1192,7 +1192,7 @@ export default function RequestForm() {
                 await setDoc(doc(db, 'users', user.uid), {
                   email: user.email,
                   fullName: user.displayName || user.email?.split('@')[0] || 'Пользователь',
-                  role: user.email === 'leglaspb@gmail.com' ? 'super_admin' : 'admin',
+                  role: 'super_admin',
                   companyId,
                   createdAt: new Date().toISOString()
                 });

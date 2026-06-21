@@ -13,8 +13,6 @@ export interface UserProfile {
   isApprover?: boolean;
   companyId: string;
   assignedProjectIds?: string[];
-  telegramChatId?: string;
-  tgLinkCode?: string;
   customId?: string;
   personalEmail?: string;
   phone?: string;
@@ -73,41 +71,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedCompanyId, setSelectedCompanyIdState] = useState(() => {
-    return localStorage.getItem('super_admin_selected_company') || '';
-  });
+  const [selectedCompanyId, setSelectedCompanyIdState] = useState('');
   const [companies, setCompanies] = useState<any[]>([]);
 
   const setSelectedCompanyId = (id: string) => {
-    setSelectedCompanyIdState(id);
-    localStorage.setItem('super_admin_selected_company', id);
+    // Isolated, no company switcher/override for super_admin
   };
 
   useEffect(() => {
-    if (profile?.role === 'super_admin') {
-      const unsubscribe = onSnapshot(collection(db, 'companies'), (snap) => {
-        const list = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        setCompanies(list);
-        
-        const stored = localStorage.getItem('super_admin_selected_company');
-        if (stored === '') {
-          setSelectedCompanyIdState('');
-        } else if (stored && list.some(c => c.id === stored)) {
-          setSelectedCompanyIdState(stored);
+    if (profile?.companyId) {
+      setSelectedCompanyIdState(profile.companyId);
+      const unsubscribe = onSnapshot(doc(db, 'companies', profile.companyId), (docSnap) => {
+        if (docSnap.exists()) {
+          setCompanies([{ id: docSnap.id, ...docSnap.data() }]);
         } else {
-          // Default to All Companies ("") on initial load
-          setSelectedCompanyIdState('');
-          localStorage.setItem('super_admin_selected_company', '');
+          setCompanies([]);
         }
       }, (err) => {
-        console.error("Error listening to companies:", err);
+        console.error("Error listening to company:", err);
       });
       return () => unsubscribe();
     } else {
       setCompanies([]);
       setSelectedCompanyIdState('');
     }
-  }, [profile?.role, profile?.uid]);
+  }, [profile?.companyId]);
 
   useEffect(() => {
     let unsubscribeProfile: (() => void) | null = null;
@@ -150,24 +138,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 .catch(err => console.error('Error auto-healing companyId:', err));
             }
 
-            // Sync/Verify the existence of the shared company
-            migrateLegacyResourcesToSharedCompany();
-            const compRef = doc(db, 'companies', 'shared-stroysnab-company-id');
-            getDoc(compRef).then((compSnap) => {
-              if (!compSnap.exists()) {
-                setDoc(compRef, {
-                  name: 'Снаб-Эксперт',
-                  createdAt: new Date().toISOString(),
-                  settings: {
-                    currency: 'RUB',
-                    vat: 20
-                  }
-                }).then(() => console.log('Created shared company Stroysnab!'))
-                  .catch(err => console.error('Error creating shared company:', err));
-              }
-            }).catch(err => {
-              console.warn('Silent fallback for shared company validation:', err);
-            });
+            if (companyId === 'shared-stroysnab-company-id') {
+              // Sync/Verify the existence of the shared company
+              migrateLegacyResourcesToSharedCompany();
+              const compRef = doc(db, 'companies', 'shared-stroysnab-company-id');
+              getDoc(compRef).then((compSnap) => {
+                if (!compSnap.exists()) {
+                  setDoc(compRef, {
+                    name: 'Снаб-Эксперт',
+                    createdAt: new Date().toISOString(),
+                    settings: {
+                      currency: 'RUB',
+                      vat: 20
+                    }
+                  }).then(() => console.log('Created shared company Stroysnab!'))
+                    .catch(err => console.error('Error creating shared company:', err));
+                }
+              }).catch(err => {
+                console.warn('Silent fallback for shared company validation:', err);
+              });
+            }
 
             setProfile({ uid: firebaseUser.uid, ...data, role, companyId } as UserProfile);
             setLoading(false);
