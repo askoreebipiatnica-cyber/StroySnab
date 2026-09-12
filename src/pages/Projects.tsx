@@ -41,15 +41,32 @@ const PREDEFINED_CODES = [
 
 const parseCoords = (input: string) => {
   if (!input) return { lat: null, lng: null };
-  const parts = input.trim().split(/[\s,]+/);
-  if (parts.length >= 2) {
-    const lat = parseFloat(parts[0]);
-    const lng = parseFloat(parts[1]);
+  const str = input.trim();
+  
+  // Semicolon separator, e.g. "59,971272; 31,064092"
+  if (str.includes(';')) {
+    const parts = str.split(';').map(p => p.trim().replace(',', '.'));
+    if (parts.length >= 2) {
+      const lat = parseFloat(parts[0]);
+      const lng = parseFloat(parts[1]);
+      return { 
+        lat: isNaN(lat) ? null : lat, 
+        lng: isNaN(lng) ? null : lng 
+      };
+    }
+  }
+
+  // Extract floating point numbers (supports comma or dot as decimal separator)
+  const matches = str.match(/[-+]?[0-9]+(?:[.,][0-9]+)?/g);
+  if (matches && matches.length >= 2) {
+    const lat = parseFloat(matches[0].replace(',', '.'));
+    const lng = parseFloat(matches[1].replace(',', '.'));
     return { 
       lat: isNaN(lat) ? null : lat, 
       lng: isNaN(lng) ? null : lng 
     };
   }
+
   return { lat: null, lng: null };
 };
 

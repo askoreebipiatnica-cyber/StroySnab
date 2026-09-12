@@ -21,7 +21,13 @@ import {
   Trash2,
   CheckCircle2,
   Mail,
-  MessageSquare
+  MessageSquare,
+  Building2,
+  Truck,
+  Calendar,
+  RotateCcw,
+  SlidersHorizontal,
+  Layers
 } from 'lucide-react';
 import { formatDate, cn } from '../lib/utils';
 import { toast } from 'react-hot-toast';
@@ -76,6 +82,8 @@ export default function Requests() {
   const { profile, selectedCompanyId } = useAuth();
   const [requests, setRequests] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [requestSupplierMap, setRequestSupplierMap] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -85,6 +93,21 @@ export default function Requests() {
     budgetCode: '',
     date: '',
     author: ''
+  });
+  const [quickFilters, setQuickFilters] = useState<{
+    projectId: string;
+    supplier: string;
+    datePreset: 'all' | 'today' | '7days' | '30days' | 'thisMonth' | 'custom';
+    startDate: string;
+    endDate: string;
+    dateField: 'createdAt' | 'deliveryDate';
+  }>({
+    projectId: '',
+    supplier: '',
+    datePreset: 'all',
+    startDate: '',
+    endDate: '',
+    dateField: 'createdAt'
   });
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedItems, setExpandedItems] = useState<any[]>([]);
@@ -345,17 +368,41 @@ export default function Requests() {
         handleFirestoreError(error, OperationType.GET, 'projects');
       });
 
+    // Fetch suppliers
+    const supplierCacheKey = `suppliers_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
+    const cachedSuppliers = localStorage.getItem(supplierCacheKey);
+    if (cachedSuppliers) {
+      try {
+        setSuppliers(JSON.parse(cachedSuppliers));
+      } catch (e) {
+        console.warn("Error parsing cached suppliers:", e);
+      }
+    }
+
+    const suppQ = isSuperWithAll
+      ? query(collection(db, 'suppliers'))
+      : query(collection(db, 'suppliers'), where('companyId', '==', targetCompId));
+    getDocs(suppQ)
+      .then(suppSnap => {
+        const allSupp = suppSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setSuppliers(allSupp);
+        localStorage.setItem(supplierCacheKey, JSON.stringify(allSupp));
+      })
+      .catch(error => {
+        console.warn("Could not load suppliers:", error);
+      });
+
     // Real-time requests listener
     const q = isSuperWithAll
-      ? query(collection(db, 'requests'), orderBy('createdAt', 'desc'))
+      ? query(collection(db, 'requests'))
       : query(
           collection(db, 'requests'),
-          where('companyId', '==', targetCompId),
-          orderBy('createdAt', 'desc')
+          where('companyId', '==', targetCompId)
         );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       let rawRequests = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+      rawRequests.sort((a: any, b: any) => (b.createdAt || '').localeCompare(a.createdAt || ''));
       if (profile.role === 'employee') {
         const allowedIds = profile.assignedProjectIds || [];
         rawRequests = rawRequests.filter((r: any) => allowedIds.includes(r.projectId || ''));
@@ -372,19 +419,126 @@ export default function Requests() {
     return () => unsubscribe();
   }, [profile, selectedCompanyId]);
 
+  // Background lazy-fetch for items' supplier names on requests that lack top-level supplier info
+  useEffect(() => {
+    if (requests.length === 0) return;
+    const needsFetch = requests.filter(r => 
+      !r.supplierNames && 
+      !r.supplierName && 
+      !r.supplier && 
+      !requestSupplierMap[r.id]
+    ).slice(0, 30);
+
+    if (needsFetch.length === 0) return;
+
+    let isMounted = true;
+    Promise.all(
+      needsFetch.map(async (r) => {
+        try {
+          const snap = await getDocs(collection(db, `requests/${r.id}/items`));
+          const names = Array.from(new Set(snap.docs.map(d => d.data()?.supplierName?.trim()).filter(Boolean)));
+          return { id: r.id, names };
+        } catch {
+          return { id: r.id, names: [] };
+        }
+      })
+    ).then(results => {
+      if (!isMounted) return;
+      setRequestSupplierMap(prev => {
+        const next = { ...prev };
+        results.forEach(res => {
+          next[res.id] = res.names;
+        });
+        return next;
+      });
+    });
+
+    return () => { isMounted = false; };
+  }, [requests]);
+
+  const projectRequestCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    requests.forEach(r => {
+      const key = r.projectId || r.projectName;
+      if (key) {
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [requests]);
+
+  const availableSuppliers = useMemo(() => {
+    const set = new Set<string>();
+    suppliers.forEach(s => {
+      if (s.name?.trim()) set.add(s.name.trim());
+    });
+    requests.forEach(r => {
+      if (Array.isArray(r.supplierNames)) {
+        r.supplierNames.forEach((n: string) => {
+          if (n?.trim()) set.add(n.trim());
+        });
+      }
+      if (r.supplierName?.trim()) set.add(r.supplierName.trim());
+      if (r.supplier?.trim()) set.add(r.supplier.trim());
+      if (r.suppliersSummary?.trim()) {
+        r.suppliersSummary.split(',').forEach((n: string) => {
+          if (n?.trim()) set.add(n.trim());
+        });
+      }
+      if (requestSupplierMap[r.id]) {
+        requestSupplierMap[r.id].forEach((n: string) => {
+          if (n?.trim()) set.add(n.trim());
+        });
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [suppliers, requests, requestSupplierMap]);
+
+  const supplierRequestCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    requests.forEach(r => {
+      const supps: string[] = [
+        ...(Array.isArray(r.supplierNames) ? r.supplierNames : []),
+        r.supplierName,
+        r.supplier,
+        ...(requestSupplierMap[r.id] || [])
+      ].filter(Boolean).map(s => String(s).trim());
+
+      const uniqueInReq = Array.from(new Set(supps));
+      uniqueInReq.forEach(s => {
+        counts[s] = (counts[s] || 0) + 1;
+      });
+    });
+    return counts;
+  }, [requests, requestSupplierMap]);
+
   const exportToExcel = () => {
-    const ws = XLSX.utils.json_to_sheet(requests.map(r => ({
-      'Номер': r.number,
-      'Название': r.title,
-      'Статус': statusLabels[r.status] || r.status,
-      'Проект': r.projectName,
-      'Шифр': r.budgetCode,
-      'Автор': r.authorName,
-      'Дата': formatDate(r.date)
-    })));
+    const listToExport = filteredRequests.length > 0 ? filteredRequests : requests;
+    const ws = XLSX.utils.json_to_sheet(listToExport.map(r => {
+      const supList = [
+        ...(Array.isArray(r.supplierNames) ? r.supplierNames : []),
+        r.supplierName,
+        r.supplier,
+        r.suppliersSummary,
+        ...(requestSupplierMap[r.id] || [])
+      ].filter(Boolean);
+      const suppliersStr = Array.from(new Set(supList)).join(', ');
+
+      return {
+        'Номер': r.number,
+        'Название': r.title,
+        'Статус': statusLabels[r.status] || r.status,
+        'Проект': r.projectName,
+        'Поставщики': suppliersStr || 'Не указан',
+        'Шифр': r.budgetCode,
+        'Автор': r.authorName,
+        'Дата создания': formatDate(r.createdAt || r.date),
+        'Дата поставки': r.deliveryDate ? formatDate(r.deliveryDate) : ''
+      };
+    }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Заявки");
-    XLSX.writeFile(wb, "Все_заявки.xlsx");
+    XLSX.writeFile(wb, "Заявки_экспорт.xlsx");
   };
 
   const statusColors: any = {
@@ -505,7 +659,38 @@ export default function Requests() {
   };
 
   const filteredRequests = useMemo(() => {
+    // Pre-calculate date boundaries for preset
+    const now = new Date();
+    let presetStartDate: Date | null = null;
+    let presetEndDate: Date | null = null;
+
+    if (quickFilters.datePreset === 'today') {
+      presetStartDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
+      presetEndDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    } else if (quickFilters.datePreset === '7days') {
+      presetStartDate = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      presetEndDate = new Date(now.getTime());
+    } else if (quickFilters.datePreset === '30days') {
+      presetStartDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      presetEndDate = new Date(now.getTime());
+    } else if (quickFilters.datePreset === 'thisMonth') {
+      presetStartDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0);
+      presetEndDate = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    } else if (quickFilters.datePreset === 'custom') {
+      if (quickFilters.startDate) {
+        const s = new Date(quickFilters.startDate + 'T00:00:00');
+        if (!isNaN(s.getTime())) presetStartDate = s;
+      }
+      if (quickFilters.endDate) {
+        const e = new Date(quickFilters.endDate + 'T23:59:59.999');
+        if (!isNaN(e.getTime())) presetEndDate = e;
+      }
+    }
+
+    const selectedSupplierLower = quickFilters.supplier.trim().toLowerCase();
+
     const filtered = requests.filter(r => {
+      // 1. Text Search
       const matchesSearch = !searchTerm || (
         r.number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
         r.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -513,13 +698,55 @@ export default function Requests() {
         r.budgetCode?.toLowerCase().includes(searchTerm.toLowerCase())
       );
 
+      // 2. Advanced filters
       const matchesNumber = !filters.number || r.number?.toLowerCase().includes(filters.number.toLowerCase());
       const matchesTitle = !filters.title || r.title?.toLowerCase().includes(filters.title.toLowerCase());
       const matchesBudgetCode = !filters.budgetCode || r.budgetCode?.toLowerCase().includes(filters.budgetCode.toLowerCase());
       const matchesDate = !filters.date || r.date?.includes(filters.date);
       const matchesAuthor = !filters.author || r.authorName?.toLowerCase().includes(filters.author.toLowerCase());
 
-      return matchesSearch && matchesNumber && matchesTitle && matchesBudgetCode && matchesDate && matchesAuthor;
+      // 3. Quick Filter: Project
+      const matchesProject = !quickFilters.projectId || (
+        r.projectId === quickFilters.projectId ||
+        r.projectName === quickFilters.projectId ||
+        (projects.find(p => p.id === quickFilters.projectId)?.name && r.projectName === projects.find(p => p.id === quickFilters.projectId)?.name)
+      );
+
+      // 4. Quick Filter: Supplier
+      let matchesSupplier = true;
+      if (selectedSupplierLower) {
+        const suppliersList: string[] = [
+          ...(Array.isArray(r.supplierNames) ? r.supplierNames : []),
+          r.supplierName,
+          r.supplier,
+          r.suppliersSummary,
+          ...(requestSupplierMap[r.id] || [])
+        ].filter(Boolean).map(s => String(s).toLowerCase());
+
+        matchesSupplier = suppliersList.some(s => s.includes(selectedSupplierLower));
+      }
+
+      // 5. Quick Filter: Dates
+      let matchesDateRange = true;
+      if (presetStartDate || presetEndDate) {
+        const rawDate = quickFilters.dateField === 'deliveryDate' 
+          ? r.deliveryDate 
+          : (r.createdAt || r.date);
+        
+        if (!rawDate) {
+          matchesDateRange = false;
+        } else {
+          const itemDate = new Date(rawDate);
+          if (isNaN(itemDate.getTime())) {
+            matchesDateRange = false;
+          } else {
+            if (presetStartDate && itemDate < presetStartDate) matchesDateRange = false;
+            if (presetEndDate && itemDate > presetEndDate) matchesDateRange = false;
+          }
+        }
+      }
+
+      return matchesSearch && matchesNumber && matchesTitle && matchesBudgetCode && matchesDate && matchesAuthor && matchesProject && matchesSupplier && matchesDateRange;
     });
 
     return [...filtered].sort((a, b) => {
@@ -534,7 +761,42 @@ export default function Requests() {
       if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [requests, searchTerm, filters, sortBy, sortOrder]);
+  }, [requests, searchTerm, filters, quickFilters, sortBy, sortOrder, projects, requestSupplierMap]);
+
+  const isAnyFilterActive = useMemo(() => {
+    return Boolean(
+      searchTerm ||
+      quickFilters.projectId ||
+      quickFilters.supplier ||
+      quickFilters.datePreset !== 'all' ||
+      quickFilters.startDate ||
+      quickFilters.endDate ||
+      filters.number ||
+      filters.title ||
+      filters.budgetCode ||
+      filters.date ||
+      filters.author
+    );
+  }, [searchTerm, quickFilters, filters]);
+
+  const resetAllFilters = () => {
+    setSearchTerm('');
+    setQuickFilters({
+      projectId: '',
+      supplier: '',
+      datePreset: 'all',
+      startDate: '',
+      endDate: '',
+      dateField: 'createdAt'
+    });
+    setFilters({
+      number: '',
+      title: '',
+      budgetCode: '',
+      date: '',
+      author: ''
+    });
+  };
 
   const handleSelectRow = (requestId: string) => {
     setSelectedIds(prev => 
@@ -900,6 +1162,247 @@ export default function Requests() {
           </div>
         </div>
 
+        {/* Quick Filter Bar: Projects, Suppliers, Dates */}
+        <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+              {/* Project Quick Filter */}
+              <div className="relative flex items-center min-w-[170px] sm:min-w-[200px] max-w-[250px]">
+                <Building2 className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                <select
+                  value={quickFilters.projectId}
+                  onChange={(e) => setQuickFilters(prev => ({ ...prev, projectId: e.target.value }))}
+                  className={cn(
+                    "w-full pl-8 pr-7 py-1.5 text-xs font-semibold rounded-lg border appearance-none outline-none cursor-pointer transition-all truncate",
+                    quickFilters.projectId
+                      ? "bg-blue-50 dark:bg-blue-950/40 border-blue-300 dark:border-blue-700 text-blue-900 dark:text-blue-100 font-bold"
+                      : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600"
+                  )}
+                  title="Быстрый фильтр по проекту"
+                >
+                  <option value="">Все проекты ({requests.length})</option>
+                  {projects.map((p) => {
+                    const count = projectRequestCounts[p.id] || projectRequestCounts[p.name] || 0;
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {p.name} {count > 0 ? `(${count})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+              </div>
+
+              {/* Supplier Quick Filter */}
+              <div className="relative flex items-center min-w-[170px] sm:min-w-[200px] max-w-[250px]">
+                <Truck className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                <select
+                  value={quickFilters.supplier}
+                  onChange={(e) => setQuickFilters(prev => ({ ...prev, supplier: e.target.value }))}
+                  className={cn(
+                    "w-full pl-8 pr-7 py-1.5 text-xs font-semibold rounded-lg border appearance-none outline-none cursor-pointer transition-all truncate",
+                    quickFilters.supplier
+                      ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-100 font-bold"
+                      : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600"
+                  )}
+                  title="Быстрый фильтр по поставщику"
+                >
+                  <option value="">Все поставщики</option>
+                  {availableSuppliers.map((supp) => {
+                    const count = supplierRequestCounts[supp] || 0;
+                    return (
+                      <option key={supp} value={supp}>
+                        {supp} {count > 0 ? `(${count})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+                <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+              </div>
+
+              {/* Date Presets Group */}
+              <div className="flex items-center gap-1 bg-white dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700 overflow-x-auto">
+                <div className="flex items-center pl-2 pr-1 text-slate-400 shrink-0">
+                  <Calendar className="w-3.5 h-3.5" />
+                </div>
+                {[
+                  { id: 'all', label: 'Все' },
+                  { id: 'today', label: 'Сегодня' },
+                  { id: '7days', label: '7 дн' },
+                  { id: '30days', label: '30 дн' },
+                  { id: 'thisMonth', label: 'Месяц' },
+                  { id: 'custom', label: 'Период...' },
+                ].map((preset) => (
+                  <button
+                    key={preset.id}
+                    onClick={() => setQuickFilters(prev => ({ ...prev, datePreset: preset.id as any }))}
+                    className={cn(
+                      "px-2.5 py-1 text-[11px] font-bold rounded-md transition-all cursor-pointer whitespace-nowrap",
+                      quickFilters.datePreset === preset.id
+                        ? "bg-primary-900 text-white shadow-sm"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/50"
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Date Basis Toggle: Creation Date vs Delivery Date */}
+              {quickFilters.datePreset !== 'all' && (
+                <div className="flex items-center gap-1 text-[11px] bg-white dark:bg-slate-800 p-0.5 px-1.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Поле:</span>
+                  <button
+                    onClick={() => setQuickFilters(prev => ({ ...prev, dateField: 'createdAt' }))}
+                    className={cn(
+                      "px-1.5 py-0.5 rounded font-bold transition-all",
+                      quickFilters.dateField === 'createdAt'
+                        ? "bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-white"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    )}
+                  >
+                    Создана
+                  </button>
+                  <button
+                    onClick={() => setQuickFilters(prev => ({ ...prev, dateField: 'deliveryDate' }))}
+                    className={cn(
+                      "px-1.5 py-0.5 rounded font-bold transition-all",
+                      quickFilters.dateField === 'deliveryDate'
+                        ? "bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-extrabold"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    )}
+                  >
+                    Доставка 🚚
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Results count & Clear button */}
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                Найдено: <strong className="text-slate-900 dark:text-white font-extrabold">{filteredRequests.length}</strong>
+                <span className="text-slate-400 font-normal"> из {requests.length}</span>
+              </span>
+              {isAnyFilterActive && (
+                <button
+                  onClick={resetAllFilters}
+                  className="flex items-center gap-1 px-2 py-1 text-xs font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-900/50 rounded-lg transition-all border border-red-200 dark:border-red-900/50 cursor-pointer"
+                  title="Сбросить все примененные фильтры"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Сброс</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Custom Date Range Selectors */}
+          {quickFilters.datePreset === 'custom' && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="flex flex-wrap items-center gap-3 pt-1 border-t border-slate-200/60 dark:border-slate-700/50"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">С:</span>
+                <input
+                  type="date"
+                  value={quickFilters.startDate}
+                  onChange={(e) => setQuickFilters(prev => ({ ...prev, startDate: e.target.value }))}
+                  className="px-2.5 py-1 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 text-slate-900 dark:text-white"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">По:</span>
+                <input
+                  type="date"
+                  value={quickFilters.endDate}
+                  onChange={(e) => setQuickFilters(prev => ({ ...prev, endDate: e.target.value }))}
+                  className="px-2.5 py-1 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 text-slate-900 dark:text-white"
+                />
+              </div>
+              {(quickFilters.startDate || quickFilters.endDate) && (
+                <button
+                  onClick={() => setQuickFilters(prev => ({ ...prev, startDate: '', endDate: '' }))}
+                  className="text-[11px] text-slate-400 hover:text-red-500 transition-colors font-semibold"
+                >
+                  Очистить даты
+                </button>
+              )}
+            </motion.div>
+          )}
+
+          {/* Active Filter Badges */}
+          {isAnyFilterActive && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-700/50">
+              <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider mr-1">
+                Активно:
+              </span>
+
+              {quickFilters.projectId && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                  <Building2 className="w-3 h-3" />
+                  <span>Проект: {projects.find(p => p.id === quickFilters.projectId)?.name || quickFilters.projectId}</span>
+                  <button 
+                    onClick={() => setQuickFilters(prev => ({ ...prev, projectId: '' }))} 
+                    className="hover:text-blue-950 dark:hover:text-white ml-0.5 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {quickFilters.supplier && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  <Truck className="w-3 h-3" />
+                  <span>Поставщик: {quickFilters.supplier}</span>
+                  <button 
+                    onClick={() => setQuickFilters(prev => ({ ...prev, supplier: '' }))} 
+                    className="hover:text-emerald-950 dark:hover:text-white ml-0.5 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {quickFilters.datePreset !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  <Calendar className="w-3 h-3" />
+                  <span>
+                    {quickFilters.dateField === 'deliveryDate' ? 'Поставка: ' : 'Дата: '}
+                    {quickFilters.datePreset === 'today' && 'Сегодня'}
+                    {quickFilters.datePreset === '7days' && '7 дней'}
+                    {quickFilters.datePreset === '30days' && '30 дней'}
+                    {quickFilters.datePreset === 'thisMonth' && 'Этот месяц'}
+                    {quickFilters.datePreset === 'custom' && `${quickFilters.startDate || '...'} — ${quickFilters.endDate || '...'}`}
+                  </span>
+                  <button 
+                    onClick={() => setQuickFilters(prev => ({ ...prev, datePreset: 'all', startDate: '', endDate: '' }))} 
+                    className="hover:text-amber-950 dark:hover:text-white ml-0.5 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {searchTerm && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
+                  <Search className="w-3 h-3" />
+                  <span>«{searchTerm}»</span>
+                  <button 
+                    onClick={() => setSearchTerm('')} 
+                    className="hover:text-slate-950 dark:hover:text-white ml-0.5 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
         <AnimatePresence>
           {showFilters && (
             <motion.div 
@@ -1063,6 +1566,14 @@ export default function Requests() {
                           <span className="font-bold text-slate-705 dark:text-slate-350 truncate max-w-[150px]">{request.projectName}</span>
                           <span className="text-slate-300 dark:text-slate-705 font-normal">•</span>
                           <span className="font-mono text-[9px] font-black uppercase bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded text-slate-600 dark:text-slate-400">{request.budgetCode}</span>
+                          {Boolean((Array.isArray(request.supplierNames) && request.supplierNames.length > 0) || request.supplierName || request.supplier || request.suppliersSummary || requestSupplierMap[request.id]?.length) && (
+                            <>
+                              <span className="text-slate-300 dark:text-slate-705 font-normal">•</span>
+                              <span className="text-emerald-700 dark:text-emerald-400 text-[10px] font-bold truncate max-w-[130px]">
+                                🚚 {Array.isArray(request.supplierNames) ? request.supplierNames.join(', ') : (request.supplierName || request.supplier || request.suppliersSummary || requestSupplierMap[request.id]?.join(', '))}
+                              </span>
+                            </>
+                          )}
                           {request.deliveryDate && (
                             <>
                               <span className="text-slate-300 dark:text-slate-750 font-normal">•</span>
@@ -1222,7 +1733,17 @@ export default function Requests() {
 
                           <div className="flex flex-col min-w-0">
                             <span className="text-[13px] font-bold text-slate-600 dark:text-slate-400 truncate leading-tight">{request.projectName}</span>
-                            <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 font-bold uppercase truncate mt-0.5">{request.budgetCode}</span>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500 font-bold uppercase truncate">{request.budgetCode}</span>
+                              {Boolean((Array.isArray(request.supplierNames) && request.supplierNames.length > 0) || request.supplierName || request.supplier || request.suppliersSummary || requestSupplierMap[request.id]?.length) && (
+                                <span 
+                                  className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1 py-0.2 rounded truncate max-w-[140px]" 
+                                  title={`Поставщик: ${Array.isArray(request.supplierNames) ? request.supplierNames.join(', ') : (request.supplierName || request.supplier || request.suppliersSummary || requestSupplierMap[request.id]?.join(', '))}`}
+                                >
+                                  🚚 {Array.isArray(request.supplierNames) ? request.supplierNames.join(', ') : (request.supplierName || request.supplier || request.suppliersSummary || requestSupplierMap[request.id]?.join(', '))}
+                                </span>
+                              )}
+                            </div>
                             {request.deliveryDate && (
                               <span className="text-[10px] font-bold text-amber-600 dark:text-amber-500 mt-0.5 whitespace-nowrap">
                                 Поставка: {formatDate(request.deliveryDate)}
@@ -1413,6 +1934,11 @@ export default function Requests() {
                                     <div className="flex flex-col">
                                       <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{item.materialName}</span>
                                       {item.description && <span className="text-[10px] text-slate-400 dark:text-slate-500">{item.description}</span>}
+                                      {item.supplierName && (
+                                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-0.5">
+                                          Поставщик: {item.supplierName}
+                                        </span>
+                                      )}
                                       {request.status === 'delivered' && item.actualDeliveredQuantity !== undefined && (
                                         <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">Принято: {item.actualDeliveredQuantity} {item.unit || 'шт'}</span>
                                       )}

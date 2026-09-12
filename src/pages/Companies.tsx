@@ -9,7 +9,7 @@ import {
   doc, 
   updateDoc 
 } from 'firebase/firestore';
-import { db, auth } from '../lib/firebase';
+import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { useCompanies } from '../hooks/useCompanies';
 import { 
@@ -38,52 +38,6 @@ import { toast } from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 
-// Firestore error profiling as requested by security skill
-enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
-}
-
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-  }
-}
-
-function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
-  const message = error instanceof Error ? error.message : String(error);
-  
-  let userFriendlyMsg = 'Произошла ошибка при работе с базой данных';
-  if (message.includes('permission') || message.includes('Missing or insufficient permissions')) {
-    userFriendlyMsg = 'Недостаточно прав для выполнения этой операции';
-  } else {
-    userFriendlyMsg = `Ошибка: ${message}`;
-  }
-  
-  toast.error(userFriendlyMsg);
-
-  const errInfo: FirestoreErrorInfo = {
-    error: message,
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-    },
-    operationType,
-    path
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
 
 export default function Companies() {
   const { profile, selectedCompanyId } = useAuth();

@@ -78,9 +78,30 @@ export interface FirestoreErrorInfo {
   }
 }
 
+import { toast } from 'react-hot-toast';
+
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const message = error instanceof Error ? error.message : String(error);
+  
+  let userFriendlyMsg = 'Произошла ошибка при работе с базой данных';
+  if (message.includes('permission') || message.includes('Missing or insufficient permissions')) {
+    userFriendlyMsg = 'Недостаточно прав для выполнения этой операции';
+  } else if (message.includes('unavailable') || message.includes('network') || message.includes('offline')) {
+    userFriendlyMsg = 'База данных временно недоступна или нет соединения с интернетом';
+  } else if (message.includes('requires an index')) {
+    userFriendlyMsg = 'Выполняется индексация базы данных. Пожалуйста, повторите через минуту.';
+  } else {
+    userFriendlyMsg = `Ошибка: ${message}`;
+  }
+  
+  try {
+    toast.error(userFriendlyMsg, { id: 'firestore-toast-error' });
+  } catch (e) {
+    // Ignore toast error outside React context
+  }
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: message,
     authInfo: {
       userId: auth.currentUser?.uid || null,
       email: auth.currentUser?.email || null,

@@ -122,9 +122,14 @@ export const offlineStore = {
           // Generate formal sequential number if none exists
           const finalNumber = requestBody.number || `ОФ-${Math.floor(Math.random() * 90000) + 10000}`;
           
+          const supplierNames = (requestBody as any).supplierNames || Array.from(new Set((items || []).map(i => i.supplierName?.trim()).filter(Boolean)));
+          const suppliersSummary = (requestBody as any).suppliersSummary || supplierNames.join(', ');
+
           // 1. Create main request document
           const mainRef = await addDoc(collection(firestoreDb, 'requests'), {
             ...requestBody,
+            supplierNames,
+            suppliersSummary,
             number: finalNumber,
             createdAt: requestBody.createdAt || new Date().toISOString()
           });

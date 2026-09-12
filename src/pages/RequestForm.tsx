@@ -604,6 +604,8 @@ export default function RequestForm() {
       finalRequestNumber = `${prefix}-${dateStr}`;
     }
 
+    const supplierNames = Array.from(new Set(data.map(i => i.supplierName?.trim()).filter(Boolean)));
+
     const requestData = {
       number: finalRequestNumber,
       date: new Date().toISOString(),
@@ -622,6 +624,8 @@ export default function RequestForm() {
       deliveryDate,
       comment,
       companyId: activeCompId,
+      supplierNames,
+      suppliersSummary: supplierNames.join(', '),
       updatedAt: new Date().toISOString()
     };
 
@@ -666,7 +670,8 @@ export default function RequestForm() {
 
     try {
       let requestId = id;
-      if (!requestId) {
+      const isNewRequest = !requestId || requestId === 'new';
+      if (isNewRequest) {
         const docRef = await addDoc(collection(db, 'requests'), { ...requestData, createdAt: new Date().toISOString() });
         requestId = docRef.id;
       } else {
@@ -691,7 +696,7 @@ export default function RequestForm() {
       await addDoc(collection(db, `requests/${requestId}/logs`), {
         userId: profile.uid,
         userName: profile.fullName,
-        action: id ? 'редактирование' : 'создание',
+        action: isNewRequest ? 'создание' : 'редактирование',
         details: isNewStatus ? `смена статуса на ${statusLabels[finalStatus] || finalStatus}` : 'сохранение изменений',
         createdAt: new Date().toISOString()
       });
@@ -704,7 +709,7 @@ export default function RequestForm() {
 
       toast.success('Сохранено успешно в облако!');
 
-      if (!id) {
+      if (isNewRequest) {
         // Trigger Email and SMS notifications for the employee
         const email = profile?.personalEmail || '';
         const phone = profile?.phone || '';
@@ -895,7 +900,7 @@ export default function RequestForm() {
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!id || !profile) {
+    if (!id || id === 'new' || !profile) {
       toast.error('Сначала сохраните заявку');
       return;
     }
@@ -1135,7 +1140,7 @@ export default function RequestForm() {
     getCoreRowModel: getCoreRowModel(),
   });
 
-  if (loading && !id) return (
+  if (loading && (!id || id === 'new')) return (
     <div className="p-10 text-center">
       <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-slate-900 mx-auto mb-4"></div>
       <div>Загрузка...</div>
