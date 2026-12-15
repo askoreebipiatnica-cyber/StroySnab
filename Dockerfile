@@ -1,52 +1,44 @@
 # ==========================================================
-# Этап 1: Сборка (Build Stage)
+# Stage 1: Build Stage (Node.js 22 with built-in SQLite)
 # ==========================================================
-FROM node:20-slim AS builder
+FROM node:22-slim AS builder
 
 WORKDIR /app
 
-# Копируем конфигурационные файлы зависимостей
 COPY package*.json ./
-
-# Устанавливаем все зависимости (включая devDependencies для компиляции)
 RUN npm ci
 
-# Копируем исходный код приложения
 COPY . .
-
-# Сборка клиентской части Vite и серверного TypeScript-файла в директорию /app/dist
 RUN npm run build
 
 # ==========================================================
-# Этап 2: Запуск (Runtime Stage)
+# Stage 2: Production Runtime Stage
 # ==========================================================
-FROM node:20-slim AS runner
+FROM node:22-slim AS runner
 
-# Firestore требует системные сертификаты для gRPC-соединений
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Устанавливаем переменные окружения для продакшена
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV HOST=0.0.0.0
+ENV DATA_DIR=/app/data
 
-# Копируем зависимости для установки production-пакетов
 COPY package*.json ./
-
-# Устанавливаем только production-зависимости (без devDependencies)
 RUN npm ci --omit=dev
 
-# Копируем только скомпилированные артефакты и публичную конфигурацию Firebase.
-# Приватные секреты (.env, сервисные ключи) должны передаваться исключительно через переменные окружения среды запуска.
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/firebase-applet-config.json ./firebase-applet-config.json
+COPY --from=builder /app/scripts ./scripts
 
-RUN chown -R node:node /app
+# Create persistent volume directory for SQLite database and file uploads
+RUN mkdir -p /app/data/uploads && chown -R node:node /app
 USER node
 
-# Открываем порт, на котором слушает приложение
+VOLUME ["/app/data"]
 EXPOSE 3000
 
-# Запуск приложения с помощью скрипта, указанного в package.json
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
+
 CMD ["npm", "run", "start"]

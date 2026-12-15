@@ -17,7 +17,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { auth } from '../lib/firebase';
+import { auth } from '../lib/localClient';
 import { cn } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import NotificationBell from './NotificationBell';

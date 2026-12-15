@@ -1,59 +1,68 @@
 @echo off
-title Снаб-Эксперт - Запуск системы
+title Snab-Expert v2.0 - Local Self-Hosted Server
 chcp 65001 > nul
 
 echo ======================================================================
-echo          🚀 ДОБРО ПОЖАЛОВАТЬ В СНАБ-ЭКСПЕРТ - ЛОКАЛЬНЫЙ ЗАПУСК 🚀
+echo        SNAB-EXPERT v2.0 - LOCAL SERVER (SQLite, No Cloud Required)
 echo ======================================================================
 echo.
-echo [ИНФО] Проверка системных компонентов на вашем компьютере...
 
-:: Проверка наличия Node.js
+:: Check Node.js installation
 where node >nul 2>nul
 if %errorlevel% neq 0 (
-    echo.
-    echo ❌ ОШИБКА: Node.js не найден на этом компьютере!
-    echo Системе Снаб-Эксперт требуется среда Node.js для работы.
-    echo Пожалуйста, скачайте и установите Node.js с официального сайта:
-    echo https://nodejs.org/ (Рекомендуется версия LTS - например, 18 или 20)
-    echo После установки перезапустите этот файл.
+    echo [ERROR] Node.js is not installed on this computer!
+    echo Please download and install Node.js 22 LTS from:
+    echo https://nodejs.org/
+    echo After installation, run this file again.
     echo.
     pause
-    exit /b
+    exit /b 1
 )
 
-echo [OK] Node.js успешно обнаружен.
+for /f "tokens=1 delims=." %%v in ('node -v') do set NODE_MAJOR=%%v
+set NODE_MAJOR=%NODE_MAJOR:v=%
+echo [OK] Detected Node.js v%NODE_MAJOR%
+if %NODE_MAJOR% LSS 22 (
+    echo.
+    echo [WARNING] Snab-Expert uses Node.js 22 built-in SQLite.
+    echo Please install Node.js 22 LTS from https://nodejs.org/
+    pause
+    exit /b 1
+)
 
-:: Проверка наличия node_modules (запуск автоматической установки)
+:: Install dependencies if missing
 if not exist node_modules (
-    echo [ИНФО] Зависимости программы не установлены. Устанавливаем...
-    echo Это займет несколько минут. Пожалуйста, подождите...
+    echo [INFO] Installing dependencies... Please wait...
     call npm install
     if %errorlevel% neq 0 (
-        echo.
-        echo ❌ ОШИБКА: Произошла ошибка при установке зависимостей!
-        echo Пожалуйста, проверьте подключение к Интернету и повторите попытку.
+        echo [ERROR] Failed to install dependencies. Check your internet connection.
         pause
-        exit /b
-      )
-    echo [OK] Все зависимости успешно установлены!
-) else (
-    echo [OK] Все библиотеки и зависимости уже установлены.
+        exit /b 1
+    )
+    echo [OK] Dependencies installed!
+)
+
+:: Build production bundle if dist does not exist
+if not exist dist\server.cjs (
+    echo [INFO] Building production server bundle...
+    call npm run build
+    if %errorlevel% neq 0 (
+        echo [ERROR] Build failed.
+        pause
+        exit /b 1
+    )
 )
 
 echo.
 echo ======================================================================
-echo        🎉 ЗАПУСК ЛОКАЛЬНОГО СЕРВЕРА СНАБ-ЭКСПЕРТ (на http://localhost:3000)
-echo ======================================================================
-echo [ИНФО] Запуск веб-сервера и базы данных...
-echo [ИНФО] ПОЖАЛУЙСТА, НЕ ЗАКРЫВАЙТЕ ЭТО ОКНО ВО ВРЕМЯ РАБОТЫ В ПРОГРАММЕ.
+echo   SERVER URL:  http://localhost:3000
+echo   DATABASE:    .\data\snab-expert.db (Local SQLite)
+echo   Keep this window open while users are working in Snab-Expert.
 echo ======================================================================
 echo.
 
-:: Открываем браузер автоматически через 4 секунды
+set NODE_ENV=production
 start "" http://localhost:3000
-
-:: Запускаем разработку
-call npm run dev
+call npm run start
 
 pause

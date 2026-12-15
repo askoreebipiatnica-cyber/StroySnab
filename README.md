@@ -5,7 +5,7 @@
 <br />
 <br />
 
-<!-- Language Switcher Buttons -->
+<!-- Language & Deployment Guide Buttons -->
 <p>
   <a href="./README.md">
     <img src="https://img.shields.io/badge/%F0%9F%87%AC%F0%9F%87%A7_English-Active-0ea5e9?style=for-the-badge" alt="English Version (Active)" />
@@ -14,21 +14,25 @@
   <a href="./README.ru.md">
     <img src="https://img.shields.io/badge/%F0%9F%87%B7%F0%9F%87%BA_%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-1e293b?style=for-the-badge" alt="Открыть русскую версию" />
   </a>
+  &nbsp;
+  <a href="./DEPLOY.md">
+    <img src="https://img.shields.io/badge/%F0%9F%9A%80_Self--Host_Guide-Install_on_Server-10b981?style=for-the-badge" alt="Server Installation Guide" />
+  </a>
 </p>
 
 <!-- Release & Stack Badges -->
 <p>
   <img src="https://img.shields.io/badge/Release-v2.0.0-f59e0b?style=flat-square" alt="Release v2.0.0" />
+  <img src="https://img.shields.io/badge/Database-100%25_Local_SQLite-10b981?style=flat-square" alt="100% Local SQLite" />
+  <img src="https://img.shields.io/badge/Cloud_Fees-Zero-0ea5e9?style=flat-square" alt="Zero Cloud Fees" />
   <img src="https://img.shields.io/badge/UI_Themes-7_Workspaces-38bdf8?style=flat-square" alt="7 UI Themes" />
-  <img src="https://img.shields.io/badge/PWA-Offline--First-10b981?style=flat-square" alt="Offline-First PWA" />
-  <img src="https://img.shields.io/badge/Security-Multi--Tenant_RBAC-6366f1?style=flat-square" alt="Multi-Tenant RBAC" />
-  <img src="https://img.shields.io/badge/Stack-React_19_+_TypeScript_+_Firebase-334155?style=flat-square" alt="Tech Stack" />
+  <img src="https://img.shields.io/badge/Stack-React_19_+_Node_22_+_SQLite-334155?style=flat-square" alt="Tech Stack" />
 </p>
 
-<h3>Enterprise Construction Procurement, Site Supply & Budget Control Platform</h3>
+<h3>100% Self-Hosted Construction Procurement, Site Supply & Budget Control Platform</h3>
 
 <p>
-  Automate material requisitions, multi-stage approvals, project budgets, contractor directories, and field deliveries — even offline on remote construction sites.
+  Clone from GitHub and run directly on your own VPS, Docker host, or Windows PC — with a built-in local <b>SQLite</b> database, local file storage, live SSE updates, offline-first PWA support, and <b>zero cloud dependencies or quotas</b>.
 </p>
 
 <br />
@@ -46,10 +50,10 @@
 
 ## ✨ What's New in v2.0.0
 
-- **Full Bilingual Interface (`EN` / `RU`)**: Instant, lossless language switching available directly in the header/taskbar across all 7 workspaces and in **Settings** (defaults to English, 1-click switch to Russian).
+- **100% Autonomous Self-Hosting (Zero Firebase / Zero Cloud Quotas)**: Migrated completely off cloud Firebase to a built-in **Node.js 22 SQLite** engine (`WAL` mode), server-side `scrypt` authentication, local attachment storage (`./data/uploads`), and real-time **Server-Sent Events (SSE)**. Deploy anywhere with zero external DB setup and zero monthly API fees.
+- **Full Bilingual Interface (`EN` / `RU`)**: Instant, lossless language switching directly in the header/taskbar across all 7 workspaces and in **Settings** (defaults to English, 1-click switch to Russian).
 - **7 Structural Workspace Themes**: Not simple palette swaps — each theme transforms layout geometry, navigation menus, typography, wallpapers, textures, cards, and buttons across both Light and Dark modes.
-- **Security Audit & Hardening**: Strict multi-tenant `firestore.rules`, zero plaintext passwords in Firestore, zero-IAM backend token validation, formula-injection sanitized Excel exports, and full local PII purge on sign-out.
-- **Navigation & UX Polish**: Unified **Employees** directory across every shell, crisp high-contrast dropdown stacking over glass headers, and responsive rail layouts.
+- **Turnkey Deployment Guides & Docker Compose**: Ready-to-run `docker-compose.yml`, `Dockerfile`, 1-click Windows `start-app.bat`, and step-by-step instructions in [DEPLOY.md](./DEPLOY.md) (Docker, Ubuntu + Nginx + Let's Encrypt HTTPS, and Windows LAN).
 
 ---
 
@@ -76,7 +80,7 @@
 
 ### 📝 Procurement Requests & Multi-Stage Approval
 - Structured workflow: `pending` → `pm_approved` → `admin_approved` → `working` → `delivered` (or `rejected` with mandatory reason).
-- Spreadsheet-style material item tables with quantities, units, pricing, automatic totals, and document attachments (invoices, waybills, defect reports).
+- Spreadsheet-style material item tables with quantities, units, pricing, automatic totals, and local file uploads (invoices, waybills, defect reports).
 - Immutable **Audit Trail** recording timestamps, authors, actions, and before/after field diffs.
 
 ### 🏗️ Projects & Budgets
@@ -86,74 +90,64 @@
 ### 🤝 Suppliers, Companies & Employees
 - Multi-company directory with tax IDs, banking details, downloadable company cards, and supplier categorization.
 - Role-based access control (**Super Admin**, **Administrator**, **Employee / Foreman**) strictly scoped to assigned companies and sites.
-- Optional quick-login links for field foremen and subcontractors.
+- Fast 4-digit numeric ID login + invite links for field foremen and subcontractors.
 
 ### 🔔 Notifications & Reporting
-- In-app real-time notification bell with unread counters and 1-click "Mark all as read".
-- Browser Push notifications via Service Worker (PWA), automated Email alerts, and SMS gateway emulation.
+- Real-time in-app notification bell powered by SSE with unread counters and 1-click "Mark all as read".
+- Browser Push notifications via Service Worker (PWA), email notification hooks, and simulated SMS gateway.
 - One-click **Excel (`.xlsx`)** and **PDF** export for accounting and management reporting.
 
 ---
 
-## 🔒 Security & Multi-Tenant Architecture
+## 🔒 Security & Self-Hosted Architecture
 
-- **Company-Level Isolation**: Every Firestore collection and Express API route enforces strict `companyId` and role checks via deployed `firestore.rules` and server-side token validation.
-- **Zero-Password Storage**: Auto-generated employee credentials are displayed strictly once at creation time and are never written to Firestore.
-- **Offline-First PWA**: Field teams can draft procurement requests without internet access; local queues automatically reconcile with Firestore once connectivity returns.
-- **Safe Exports**: All Excel/CSV exports sanitize spreadsheet formula prefixes (`=`, `+`, `-`, `@`) to prevent CSV/Excel injection attacks.
+- **Strict Server-Side Multi-Tenant RBAC**: Every SQLite query and file download enforces `companyId` isolation and role checks on the Express backend.
+- **Strong Local Auth**: Passwords are salted and hashed via `crypto.scrypt` with timing-safe verification; generated employee passwords are displayed strictly once and never stored in plaintext.
+- **Parameterized SQL & Confined Storage**: All SQLite statements use parameterized bindings; uploaded files are validated by extension/size and confined strictly within `./data/uploads`.
+- **Safe Exports & Offline-First PWA**: Excel exports strip spreadsheet formula prefixes (`=`, `+`, `-`, `@`); offline request drafts queue locally and sync automatically when reconnected.
 
 ---
 
 ## ⚖️ Honest Pros & Cons
 
 ### ✅ Pros
-1. **Real-Time Sync & Offline-First Reliability**: Firebase Firestore + PWA caching + local draft queuing let foremen work reliably on remote sites with unstable cellular reception.
-2. **True Multi-Tenant Isolation**: Strict `companyId` enforcement across database rules and backend endpoints protects commercial data between organizations.
-3. **7 Distinct Workspaces + Instant `EN / RU`**: Adapts visually to engineers (*CAD*), field managers (*Site / Monolith*), or desktop-style workflows (*Air / Pro / Fluent*), with zero-reload bilingual switching.
-4. **Spreadsheet-Ready Operations**: Built around fast tabular material entry and clean sanitized `.xlsx` / `.pdf` exports for accounting teams.
-5. **Lightweight Operations**: Single Node.js/Express server + Vite React SPA + serverless Firebase backend removes database cluster maintenance overhead.
+1. **100% Autonomous & Zero Cloud Costs**: Runs entirely on your own server with local SQLite — no Firebase, no third-party database accounts, no read/write quotas, and full corporate data sovereignty.
+2. **2-Minute Deployment Anywhere**: Single `docker compose up -d`, Ubuntu VPS + Nginx, or 1-click `start-app.bat` on Windows — zero separate database server to install or maintain.
+3. **Real-Time Sync & Offline-First Reliability**: Server-Sent Events (SSE) keep open dashboards live while PWA caching + local draft queuing let foremen work reliably on remote sites.
+4. **7 Distinct Workspaces + Instant `EN / RU`**: Adapts visually to engineers (*CAD*), field managers (*Site / Monolith*), or desktop-style workflows (*Air / Pro / Fluent*), with zero-reload bilingual switching.
+5. **Effortless Backups**: Your entire company database and uploaded attachments live inside a single `./data/` directory, plus built-in `npm run db:export` / `db:import` commands.
 
 ### ⚠️ Cons & Current Limitations
-1. **NoSQL Aggregation Limits (Firestore vs. SQL)**: Complex multi-year financial joins and heavy ad-hoc BI reporting are less flexible in Firestore than in PostgreSQL and rely on client-side aggregation.
-2. **Firestore Read Quotas at Scale**: Real-time listeners across large enterprises with thousands of monthly requisitions require a Firebase Blaze plan and careful query pagination.
-3. **SMS Gateway Is Emulated by Default**: Email alerts work via configured SMTP, whereas SMS delivery uses a built-in simulated gateway until connected to a commercial SMS provider (e.g., Twilio).
-4. **Regional Defaults for Maps & Currency**: Interactive maps use Yandex Maps API and currency widgets default to CBR/RUB — international deployments outside CIS may prefer swapping in Google Maps/Mapbox and local FX feeds.
-5. **Heavier Initial Bundle**: Shipping `xlsx`, `jspdf`, `html2canvas`, `recharts`, and high-resolution theme wallpapers increases first-visit payload size (mitigated on repeat visits via PWA caching).
-6. **Hybrid Translation Layer**: All app navigation, themes, Settings, and curated UI terminology switch seamlessly between English and Russian, while user-entered database records remain in the language typed by users.
-
----
-
-## 🧱 Tech Stack
-
-- **Frontend**: React 19, TypeScript, Vite 6, Tailwind CSS v4, `@tanstack/react-table`, `recharts`, `lucide-react`, `motion`, `vite-plugin-pwa`
-- **Backend**: Node.js, Express, `tsx`, `firebase-admin`
-- **Database & Auth**: Firebase Firestore (strict multi-tenant `firestore.rules`), Firebase Authentication
-- **Exports**: `@e965/xlsx`, `jspdf`, `html2canvas`
+1. **Single-Node SQLite Scaling**: Built-in SQLite (WAL mode) easily handles typical construction companies (tens to hundreds of active users on one server), but horizontal multi-server clustering would require migrating to PostgreSQL.
+2. **Self-Managed Operations**: Because there is no cloud vendor, your team is responsible for server uptime, periodic `./data/` backups, and HTTPS renewal (automated in our [DEPLOY.md](./DEPLOY.md) guide via Certbot).
+3. **SMS & SMTP Need External Providers for Live Delivery**: The backend includes rate-limited email/SMS hooks and simulated logs; sending real carrier SMS or external emails requires wiring your own SMTP credentials or commercial SMS gateway.
+4. **Regional Defaults for Maps & Currency**: Interactive maps use Yandex Maps API and FX widgets default to CBR/RUB — international teams outside CIS may prefer swapping in Google Maps/Mapbox and local currency feeds.
+5. **Heavier First-Load Bundle**: Bundling `xlsx`, `jspdf`, `html2canvas`, `recharts`, and high-resolution workspace wallpapers increases initial load size (cached automatically on repeat visits via PWA).
+6. **Hybrid Translation Layer**: All navigation chrome, themes, Settings, and curated UI terminology switch seamlessly between English and Russian, while user-entered database records remain in the language typed by users.
 
 ---
 
 ## 🚀 Quick Start
 
+Need full step-by-step setup for **Docker**, **Linux VPS + Nginx + HTTPS**, or **Windows LAN**?  
+👉 **[Read the Complete Self-Hosted Installation Guide (DEPLOY.md)](./DEPLOY.md)**
+
 ```bash
-# 1. Install dependencies
-npm install
-
-# 2. Configure environment variables
+# Option A: Docker Compose (2 minutes, persistent ./data volume)
 cp .env.example .env
-# Fill in your Firebase, SMTP, and application variables in .env
+docker compose up -d --build
 
-# 3. Run development server (port 3000)
-npm run dev
-
-# 4. Build and start production bundle
+# Option B: Direct Node.js 22+
+npm install
 npm run build
 npm start
+# Open http://localhost:3000 — first registered user becomes Super Admin!
 ```
 
-### Database Backup Utilities
+### Local Database Backup Utilities
 ```bash
-npm run db:export   # Export Firestore collections
-npm run db:import   # Restore Firestore collections
+npm run db:export   # Export local SQLite database to ./backups/*.json
+npm run db:import   # Restore local SQLite database from JSON backup
 ```
 
 ---

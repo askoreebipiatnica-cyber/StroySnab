@@ -1,7 +1,18 @@
 import React, { useEffect, useState, useRef } from 'react';
 import ProjectMap from '../components/ProjectMap';
-import { collection, query, where, getDocs, updateDoc, doc, onSnapshot } from 'firebase/firestore';
-import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  updateDoc,
+  doc,
+  onSnapshot,
+  db,
+  auth,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { 
   FileText, 

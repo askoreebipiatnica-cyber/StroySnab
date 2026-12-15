@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword 
-} from 'firebase/auth';
-import { doc, setDoc, getDoc } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  doc,
+  setDoc,
+  getDoc,
+  auth,
+  db,
+} from '../lib/localClient';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Package, Mail, Lock, User, Building2, Copy, Check, Inbox } from 'lucide-react';
 import { toast } from 'react-hot-toast';
@@ -130,11 +133,11 @@ export default function Login() {
           },
         });
 
-        // 2. Создаём профиль администратора только своей компании (без сохранения пароля в БД)
+        // 2. Создаём профиль администратора (первый аккаунт на новом сервере получает роль super_admin)
         await setDoc(doc(db, 'users', userCred.user.uid), {
           email: finalEmail,
           fullName: fullName.trim(),
-          role: 'admin',
+          role: userCred.isFirstAccount ? 'super_admin' : 'admin',
           isApprover: true,
           companyId,
           customId: generatedId,
@@ -189,13 +192,11 @@ export default function Login() {
       }
     } catch (error: any) {
       console.error('Auth Error:', error?.code || 'unknown');
-      if (error.code === 'auth/operation-not-allowed') {
-        toast.error('Вход по Email/Паролю отключен в консоли Firebase.');
-      } else if (error.code === 'auth/email-already-in-use') {
+      if (error.code === 'auth/email-already-in-use') {
         toast.error('Аккаунт с этой почтой уже зарегистрирован.');
         setIsRegister(false);
       } else if (error.code === 'auth/weak-password') {
-        toast.error('Слишком слабый автоматический пароль.');
+        toast.error('Слишком слабый пароль (минимум 6 символов).');
       } else if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         toast.error('Неверный ID/Email или пароль.');
       } else {

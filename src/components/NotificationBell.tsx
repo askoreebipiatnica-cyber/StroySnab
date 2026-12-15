@@ -1,6 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
-import { collection, query, where, orderBy, onSnapshot, limit } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  collection,
+  query,
+  where,
+  orderBy,
+  onSnapshot,
+  limit,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { Bell, BellRing, X, ExternalLink, ShieldCheck, CheckCheck } from 'lucide-react';
 import { AppNotification, markAsRead, markAllNotificationsAsRead, requestNotificationPermission, sendBrowserNotification } from '../lib/notifications';

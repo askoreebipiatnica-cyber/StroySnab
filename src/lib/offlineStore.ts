@@ -1,4 +1,4 @@
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, addDoc } from './localClient';
 import { toast } from 'react-hot-toast';
 
 export interface OfflineRequest {

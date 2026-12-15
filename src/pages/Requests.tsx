@@ -1,6 +1,17 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { collection, query, where, getDocs, doc, updateDoc, writeBatch, onSnapshot } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  doc,
+  updateDoc,
+  writeBatch,
+  onSnapshot,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { Link } from 'react-router-dom';
 import { 

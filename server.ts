@@ -2,7 +2,7 @@ import "dotenv/config";
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
-import { authAdmin } from "./src/server/firebaseAdmin";
+import { registerLocalRoutes, resolveAuthenticatedUser } from "./src/server/localRoutes";
 
 const EMAIL_REGEX = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 const PHONE_REGEX = /^\+?[0-9\s\-()]{7,25}$/;
@@ -56,39 +56,20 @@ interface AuthResult {
 }
 
 async function getAuthenticatedUser(req: express.Request): Promise<AuthResult> {
-  const authHeader = req.headers["authorization"];
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+  const user = resolveAuthenticatedUser(req);
+  if (!user) {
     return {
       uid: null,
       error: "Authentication token required",
       status: 401,
     };
   }
-
-  const token = authHeader.substring(7).trim();
-  if (!token) {
-    return {
-      uid: null,
-      error: "Authentication token required",
-      status: 401,
-    };
-  }
-
-  try {
-    const decodedToken = await authAdmin.verifyIdToken(token);
-    return { uid: decodedToken.uid };
-  } catch {
-    return {
-      uid: null,
-      error: "Invalid or expired token",
-      status: 401,
-    };
-  }
+  return { uid: user.uid };
 }
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -105,16 +86,22 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: "1mb" }));
+  // Scoped 22MB parser solely for file uploads (up to 15MB raw base64)
+  app.use("/api/storage/upload", express.json({ limit: "22mb" }));
+  app.use(express.json({ limit: "2mb" }));
 
-  const generalApiLimiter = createRateLimiter(120, 60_000);
+  const generalApiLimiter = createRateLimiter(600, 60_000);
+  const authApiLimiter = createRateLimiter(30, 60_000);
   const notifyApiLimiter = createRateLimiter(20, 60_000);
   app.use("/api", generalApiLimiter);
 
-  // API Routes
+  // Healthcheck
   app.get("/api/health", (_req, res) => {
-    res.json({ status: "ok" });
+    res.json({ status: "ok", database: "local-sqlite" });
   });
+
+  // Local SQLite Auth, Document CRUD, SSE Live Events, and File Storage Routes
+  registerLocalRoutes(app, authApiLimiter);
 
   // Weather proxy (authenticated + strictly validated numeric coordinates)
   app.get("/api/weather", async (req, res) => {
@@ -343,9 +330,9 @@ async function startServer() {
     });
   }
 
-  const HOST = process.platform === "win32" ? "127.0.0.1" : "0.0.0.0";
+  const HOST = process.env.HOST || "0.0.0.0";
   app.listen(PORT, HOST, () => {
-    console.log(`Server running on http://${HOST}:${PORT}`);
+    console.log(`Snab-Expert local server running on http://${HOST}:${PORT}`);
   });
 }
 

@@ -1,14 +1,24 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { collection, query, where, getDocs, updateDoc, doc, setDoc, orderBy, limit, deleteDoc } from 'firebase/firestore';
-import { initializeApp, getApp, getApps } from 'firebase/app';
-import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import { db, auth } from '../lib/firebase';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  updateDoc,
+  doc,
+  setDoc,
+  orderBy,
+  limit,
+  deleteDoc,
+  db,
+  auth,
+  createEmployeeAccount,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Key, Phone, Briefcase, Pencil, Search, Trash2, Copy, Check } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useSearchParams } from 'react-router-dom';
 import { cn, generateSecurePassword } from '../lib/utils';
-import firebaseConfig from '../../firebase-applet-config.json';
 import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 
 export default function Users() {
@@ -243,17 +253,20 @@ export default function Users() {
 
     setLoading(true);
     try {
-      const secondaryApp = getApps().find(a => a.name === 'Secondary') || initializeApp(firebaseConfig, 'Secondary');
-      const secondaryAuth = getAuth(secondaryApp);
-      
       const email = `${generatedId}@${targetCompanyId}.local`;
       const nowIso = new Date().toISOString();
-      
-      // Create user in Auth
-      const userCred = await createUserWithEmailAndPassword(secondaryAuth, email, generatedPassword);
-      const uid = userCred.user.uid;
 
-      // Create profile in Firestore WITHOUT storing plaintext password
+      // Create employee credentials directly on the local server without switching admin session
+      const createdAccount = await createEmployeeAccount({
+        email,
+        password: generatedPassword,
+        role: safeRole,
+        companyId: targetCompanyId,
+        customId: generatedId,
+      });
+      const uid = createdAccount.uid;
+
+      // Create profile in local SQLite WITHOUT storing plaintext password
       await setDoc(doc(db, 'users', uid), {
         email,
         fullName: newUserName.trim(),
@@ -274,9 +287,6 @@ export default function Users() {
         companyId: targetCompanyId,
         updatedAt: nowIso
       });
-
-      // Sign out of secondary app
-      await signOut(secondaryAuth);
       
       const oneTimeCreds = {
         fullName: newUserName.trim(),

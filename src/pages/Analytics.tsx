@@ -1,6 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { collection, query, where, getDocs, orderBy, collectionGroup, deleteDoc, doc } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  orderBy,
+  collectionGroup,
+  deleteDoc,
+  doc,
+  db,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { 
   BarChart3, 

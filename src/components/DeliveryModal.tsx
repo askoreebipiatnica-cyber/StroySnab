@@ -9,9 +9,18 @@ import {
   FileText,
   Truck
 } from 'lucide-react';
-import { db, storage } from '../lib/firebase';
-import { collection, addDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import {
+  db,
+  storage,
+  collection,
+  addDoc,
+  doc,
+  updateDoc,
+  writeBatch,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+} from '../lib/localClient';
 import { toast } from 'react-hot-toast';
 import { cn, isAllowedUploadFile, SAFE_FILE_ACCEPT } from '../lib/utils';
 

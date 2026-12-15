@@ -17,8 +17,17 @@ import {
   Check,
   HelpCircle
 } from 'lucide-react';
-import { db } from '../lib/firebase';
-import { collection, addDoc, getDocs, deleteDoc, doc, query, where, updateDoc } from 'firebase/firestore';
+import {
+  db,
+  collection,
+  addDoc,
+  getDocs,
+  deleteDoc,
+  doc,
+  query,
+  where,
+  updateDoc,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'react-hot-toast';

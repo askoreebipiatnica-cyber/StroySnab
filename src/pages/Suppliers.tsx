@@ -1,6 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { collection, query, where, getDocs, addDoc, deleteDoc, doc } from 'firebase/firestore';
-import { db, auth } from '../lib/firebase';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  addDoc,
+  deleteDoc,
+  doc,
+  db,
+  auth,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { Plus, Trash2, Truck, Phone, Hash, User } from 'lucide-react';
 import { toast } from 'react-hot-toast';

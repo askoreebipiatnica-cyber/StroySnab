@@ -1,7 +1,19 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { doc, onSnapshot, collection, updateDoc, getDoc, setDoc, getDocs } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  onAuthStateChanged,
+  doc,
+  onSnapshot,
+  collection,
+  updateDoc,
+  getDoc,
+  setDoc,
+  getDocs,
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  type LocalUser,
+} from '../lib/localClient';
 
 export type UserRole = 'admin' | 'employee' | 'super_admin';
 
@@ -19,7 +31,7 @@ export interface UserProfile {
 }
 
 interface AuthContextType {
-  user: FirebaseUser | null;
+  user: LocalUser | null;
   profile: UserProfile | null;
   loading: boolean;
   selectedCompanyId: string;
@@ -68,7 +80,7 @@ const migrateLegacyResourcesToSharedCompany = async () => {
 };
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [user, setUser] = useState<LocalUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedCompanyId, setSelectedCompanyIdState] = useState('');

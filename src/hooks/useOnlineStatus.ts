@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { offlineStore, OfflineRequest } from '../lib/offlineStore';
-import { db } from '../lib/firebase';
+import { db } from '../lib/localClient';
 import { toast } from 'react-hot-toast';
 
 export function useOnlineStatus() {

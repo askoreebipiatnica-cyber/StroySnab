@@ -1,5 +1,17 @@
-import { collection, addDoc, query, where, getDocs, onSnapshot, orderBy, limit, doc, updateDoc, writeBatch } from 'firebase/firestore';
-import { db } from './firebase';
+import {
+  collection,
+  addDoc,
+  query,
+  where,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  limit,
+  doc,
+  updateDoc,
+  writeBatch,
+  db,
+} from './localClient';
 
 export interface AppNotification {
   id?: string;

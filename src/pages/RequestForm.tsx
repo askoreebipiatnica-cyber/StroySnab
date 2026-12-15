@@ -1,24 +1,29 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { offlineStore } from '../lib/offlineStore';
-import { 
-  collection, 
-  doc, 
-  getDoc, 
-  getDocs, 
-  query, 
-  where, 
-  setDoc, 
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  setDoc,
   addDoc,
   deleteDoc,
   updateDoc,
   writeBatch,
   onSnapshot,
   orderBy,
-  getCountFromServer
-} from 'firebase/firestore';
-import { db, storage, handleFirestoreError, OperationType } from '../lib/firebase';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+  getCountFromServer,
+  db,
+  storage,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
 import { 
   Plus, 

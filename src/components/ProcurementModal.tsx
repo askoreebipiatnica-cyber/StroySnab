@@ -8,9 +8,17 @@ import {
   FileText,
   Package2
 } from 'lucide-react';
-import { db, storage } from '../lib/firebase';
-import { collection, addDoc, doc, updateDoc } from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import {
+  db,
+  storage,
+  collection,
+  addDoc,
+  doc,
+  updateDoc,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+} from '../lib/localClient';
 import { toast } from 'react-hot-toast';
 import { cn, isAllowedUploadFile, SAFE_FILE_ACCEPT } from '../lib/utils';
 

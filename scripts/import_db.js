@@ -1,82 +1,112 @@
-import fs from 'fs';
-import path from 'path';
-import admin from 'firebase-admin';
-import { getFirestore } from 'firebase-admin/firestore';
+import fs from "fs";
+import path from "path";
+import { DatabaseSync } from "node:sqlite";
 
-// Prompt explanation
-console.log('--- НАЧАЛО ИМПОРТА БАЗЫ ДАННЫХ FIRESTORE ---');
+const inputArg = process.argv[2];
+const backupsDir = path.resolve(process.cwd(), "backups");
 
-const backupFilePath = path.join(process.cwd(), 'firestore_backup.json');
-const serviceAccountPath = path.join(process.cwd(), 'service-account.json');
-
-if (!fs.existsSync(backupFilePath)) {
-  console.error(`Ошибка: Файл бэкапа не найден по пути: ${backupFilePath}`);
-  process.exit(1);
-}
-
-if (!fs.existsSync(serviceAccountPath)) {
-  console.error(`Ошибка: Пожалуйста, сохраните приватный ключ вашего нового Firebase проекта как "service-account.json" в этой папке.`);
-  console.log('Как его получить: Firebase Console -> Project Settings -> Service Accounts -> Generate New Private Key.');
-  process.exit(1);
-}
-
-// Read configuration & backup data
-const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
-const backupData = JSON.parse(fs.readFileSync(backupFilePath, 'utf8'));
-
-// Initialize admin with the service account for target project
-const appAdmin = admin.initializeApp({
-  credential: admin.credential.cert(serviceAccount)
-});
-
-const db = getFirestore(appAdmin);
-
-async function restore() {
-  for (const [colName, docs] of Object.entries(backupData)) {
-    // 1. Guard against non-array metadata properties like "type", "version", etc.
-    if (!Array.isArray(docs)) {
-      console.log(`Пропуск не-коллекционного поля в бэкапе: "${colName}"`);
-      continue;
-    }
-
-    console.log(`\nИмпорт коллекции: ${colName}...`);
-    let count = 0;
-    
-    for (const docItem of docs) {
-      if (!docItem || typeof docItem !== 'object') {
-        continue;
-      }
-
-      const { _id, _data, _subcollections } = docItem;
-      
-      // 2. Guard against invalid doc format or missing ID
-      if (!_id || typeof _id !== 'string' || !_data) {
-        console.warn(`[Предупреждение] Пропущен невалидный документ в коллекции "${colName}":`, docItem);
-        continue;
-      }
-
-      const docRef = db.collection(colName).doc(_id);
-      await docRef.set(_data);
-      count++;
-      
-      // 3. Robust guard to restore subcollections securely
-      if (_subcollections && typeof _subcollections === 'object' && Object.keys(_subcollections).length > 0) {
-        for (const [subName, subDocs] of Object.entries(_subcollections)) {
-          if (!Array.isArray(subDocs)) continue;
-
-          for (const subDoc of subDocs) {
-            if (subDoc && typeof subDoc === 'object' && subDoc._id && typeof subDoc._id === 'string' && subDoc._data) {
-              await docRef.collection(subName).doc(subDoc._id).set(subDoc._data);
-            }
-          }
-        }
-      }
-    }
-    console.log(`Успешно импортировано документов в "${colName}": ${count}`);
+let backupFile = inputArg ? path.resolve(process.cwd(), inputArg) : "";
+if (!backupFile) {
+  if (!fs.existsSync(backupsDir)) {
+    console.error("[db:import] Usage: npm run db:import -- backups/<backup-file>.json");
+    process.exit(1);
   }
-  console.log('\n--- ИМПОРТ ЗАВЕРШЕН УСПЕШНО! Все данные перенесены. ---');
+  const files = fs
+    .readdirSync(backupsDir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()
+    .reverse();
+  if (files.length === 0) {
+    console.error("[db:import] No backup JSON files found in ./backups");
+    process.exit(1);
+  }
+  backupFile = path.join(backupsDir, files[0]);
 }
 
-restore().catch(err => {
-  console.error('Критическая ошибка при импорте:', err);
-});
+if (!fs.existsSync(backupFile)) {
+  console.error(`[db:import] Backup file not found: ${backupFile}`);
+  process.exit(1);
+}
+
+const payload = JSON.parse(fs.readFileSync(backupFile, "utf8"));
+const dataDir = path.resolve(process.cwd(), process.env.DATA_DIR || "data");
+const dbPath = path.resolve(process.env.DB_PATH || path.join(dataDir, "snab-expert.db"));
+fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+const db = new DatabaseSync(dbPath);
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  CREATE TABLE IF NOT EXISTS auth_accounts (
+    uid TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'employee',
+    company_id TEXT NOT NULL DEFAULT '',
+    custom_id TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS documents (
+    collection_path TEXT NOT NULL,
+    doc_id TEXT NOT NULL,
+    company_id TEXT NOT NULL DEFAULT '',
+    data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (collection_path, doc_id)
+  );
+`);
+
+const insertAccount = db.prepare(`
+  INSERT INTO auth_accounts (uid, email, password_hash, role, company_id, custom_id, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(uid) DO UPDATE SET
+    email = excluded.email,
+    password_hash = excluded.password_hash,
+    role = excluded.role,
+    company_id = excluded.company_id,
+    custom_id = excluded.custom_id
+`);
+
+const insertDoc = db.prepare(`
+  INSERT INTO documents (collection_path, doc_id, company_id, data_json, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT(collection_path, doc_id) DO UPDATE SET
+    company_id = excluded.company_id,
+    data_json = excluded.data_json,
+    updated_at = excluded.updated_at
+`);
+
+db.exec("BEGIN TRANSACTION");
+try {
+  for (const acc of payload.auth_accounts || []) {
+    insertAccount.run(
+      acc.uid,
+      acc.email,
+      acc.password_hash,
+      acc.role || "employee",
+      acc.company_id || "",
+      acc.custom_id ?? null,
+      acc.created_at || new Date().toISOString()
+    );
+  }
+  for (const docRow of payload.documents || []) {
+    insertDoc.run(
+      docRow.collection_path,
+      docRow.doc_id,
+      docRow.company_id || "",
+      docRow.data_json,
+      docRow.created_at || new Date().toISOString(),
+      docRow.updated_at || new Date().toISOString()
+    );
+  }
+  db.exec("COMMIT");
+} catch (err) {
+  db.exec("ROLLBACK");
+  throw err;
+} finally {
+  db.close();
+}
+
+console.log(
+  `[db:import] Restored ${(payload.auth_accounts || []).length} accounts and ${(payload.documents || []).length} documents from:\n  ${backupFile}`
+);
