@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { collection, query, where, getDocs, orderBy, doc, updateDoc, deleteDoc, onSnapshot } from 'firebase/firestore';
-import { db, auth, handleFirestoreError, OperationType } from '../lib/firebase';
+import { collection, query, where, getDocs, doc, updateDoc, writeBatch, onSnapshot } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
 import { Link } from 'react-router-dom';
 import { 
@@ -29,7 +29,7 @@ import {
   SlidersHorizontal,
   Layers
 } from 'lucide-react';
-import { formatDate, cn } from '../lib/utils';
+import { formatDate, cn, sanitizeSpreadsheetCell } from '../lib/utils';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
@@ -157,7 +157,7 @@ export default function Requests() {
   const canDeleteRequest = (request: any) => {
     if (!profile) return false;
     if (profile.role === 'admin' || profile.role === 'super_admin') return true;
-    return request.authorId === profile.uid || request.userId === profile.uid;
+    return request.status === 'draft' && (request.authorId === profile.uid || request.userId === profile.uid);
   };
 
   const [deleteRequestModalOpen, setDeleteRequestModalOpen] = useState(false);
@@ -168,6 +168,31 @@ export default function Requests() {
     setDeleteRequestModalOpen(true);
   };
 
+  const deleteRequestCascade = async (requestId: string) => {
+    const [itemsSnap, attachmentsSnap, logsSnap] = await Promise.all([
+      getDocs(collection(db, `requests/${requestId}/items`)),
+      getDocs(collection(db, `requests/${requestId}/attachments`)),
+      getDocs(collection(db, `requests/${requestId}/logs`)),
+    ]);
+
+    // Delete subcollection documents before the parent document so security rules
+    // evaluating getRequestData(requestId) continue to resolve the parent request.
+    const allRefs = [
+      ...itemsSnap.docs.map((d) => d.ref),
+      ...attachmentsSnap.docs.map((d) => d.ref),
+      ...logsSnap.docs.map((d) => d.ref),
+      doc(db, 'requests', requestId),
+    ];
+
+    const CHUNK_SIZE = 450;
+    for (let i = 0; i < allRefs.length; i += CHUNK_SIZE) {
+      const chunk = allRefs.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      chunk.forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+  };
+
   const handleBulkDeleteClick = async () => {
     const targets = requests.filter(r => selectedIds.includes(r.id) && canDeleteRequest(r));
     if (targets.length === 0) {
@@ -176,20 +201,7 @@ export default function Requests() {
     }
     const loadingToast = toast.loading(`Удаление заявок... (${targets.length})`);
     try {
-      const token = await auth.currentUser?.getIdToken();
-      const promises = targets.map(async (r) => {
-        const res = await fetch(`/api/requests/${r.id}`, {
-          method: 'DELETE',
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
-        });
-        if (!res.ok) {
-          const errData = await res.json();
-          throw new Error(errData.error || `Ошибка при удалении заявки N ${r.requestNumber || r.id}`);
-        }
-      });
-      await Promise.all(promises);
+      await Promise.all(targets.map((r) => deleteRequestCascade(r.id)));
       toast.dismiss(loadingToast);
       toast.success(`Успешно удалено заявок: ${targets.length}`);
       
@@ -197,7 +209,7 @@ export default function Requests() {
       setSelectedIds(prev => prev.filter(id => !deletedIds.includes(id)));
     } catch (error: any) {
       toast.dismiss(loadingToast);
-      toast.error('Ошибка при удалении: ' + error.message);
+      toast.error('Ошибка при удалении: ' + (error?.message || 'Недостаточно прав'));
     }
   };
 
@@ -205,23 +217,13 @@ export default function Requests() {
     if (!requestToDelete) return;
     const loadingToast = toast.loading('Удаление заявки...');
     try {
-      const token = await auth.currentUser?.getIdToken();
-      const res = await fetch(`/api/requests/${requestToDelete.id}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData.error || 'Ошибка при удалении');
-      }
+      await deleteRequestCascade(requestToDelete.id);
       toast.dismiss(loadingToast);
       toast.success('Заявка успешно удалена!');
       setSelectedIds(prev => prev.filter(id => id !== requestToDelete.id));
     } catch (error: any) {
       toast.dismiss(loadingToast);
-      toast.error('Ошибка при удалении: ' + error.message);
+      toast.error('Ошибка при удалении: ' + (error?.message || 'Недостаточно прав'));
     } finally {
       setRequestToDelete(null);
     }
@@ -313,35 +315,33 @@ export default function Requests() {
       }
     }
 
-    // Automatic draft deletion of requests created more than 30 days ago
+    // Automatic draft deletion of requests created more than 30 days ago (admins only)
     const cleanOldDrafts = async () => {
+      if (profile.role !== 'admin' && profile.role !== 'super_admin') return;
       try {
         const thirtyDaysAgo = new Date();
         thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
         const draftsQuery = isSuperWithAll
-          ? query(collection(db, 'requests'), where('status', '==', 'draft'))
-          : query(
-              collection(db, 'requests'),
-              where('companyId', '==', targetCompId),
-              where('status', '==', 'draft')
-            );
+          ? query(collection(db, 'requests'))
+          : query(collection(db, 'requests'), where('companyId', '==', targetCompId));
 
         const snapshot = await getDocs(draftsQuery);
         const oldDrafts = snapshot.docs.filter(docSnap => {
           const data = docSnap.data();
+          if (data.status !== 'draft') return false;
           const timestamp = data.createdAt || data.date;
           if (!timestamp) return false;
           try {
-            return new Date(timestamp) < thirtyDaysAgo;
+            const parsed = new Date(timestamp);
+            return !Number.isNaN(parsed.getTime()) && parsed < thirtyDaysAgo;
           } catch {
             return false;
           }
         });
 
         if (oldDrafts.length > 0) {
-          console.log(`Auto-deleting ${oldDrafts.length} draft requests older than 30 days.`);
-          await Promise.all(oldDrafts.map(docSnap => deleteDoc(docSnap.ref)));
+          await Promise.all(oldDrafts.map(docSnap => deleteRequestCascade(docSnap.id)));
         }
       } catch (err) {
         console.error("Failed to auto-delete old drafts:", err);
@@ -525,15 +525,15 @@ export default function Requests() {
       const suppliersStr = Array.from(new Set(supList)).join(', ');
 
       return {
-        'Номер': r.number,
-        'Название': r.title,
-        'Статус': statusLabels[r.status] || r.status,
-        'Проект': r.projectName,
-        'Поставщики': suppliersStr || 'Не указан',
-        'Шифр': r.budgetCode,
-        'Автор': r.authorName,
-        'Дата создания': formatDate(r.createdAt || r.date),
-        'Дата поставки': r.deliveryDate ? formatDate(r.deliveryDate) : ''
+        'Номер': sanitizeSpreadsheetCell(r.number),
+        'Название': sanitizeSpreadsheetCell(r.title),
+        'Статус': sanitizeSpreadsheetCell(statusLabels[r.status] || r.status),
+        'Проект': sanitizeSpreadsheetCell(r.projectName),
+        'Поставщики': sanitizeSpreadsheetCell(suppliersStr || 'Не указан'),
+        'Шифр': sanitizeSpreadsheetCell(r.budgetCode),
+        'Автор': sanitizeSpreadsheetCell(r.authorName),
+        'Дата создания': sanitizeSpreadsheetCell(formatDate(r.createdAt || r.date)),
+        'Дата поставки': sanitizeSpreadsheetCell(r.deliveryDate ? formatDate(r.deliveryDate) : '')
       };
     }));
     const wb = XLSX.utils.book_new();
@@ -640,6 +640,10 @@ export default function Requests() {
           return;
         }
       } else if (action === 'rejected') {
+        if (!isEligibleApprover) {
+          toast.error('Недостаточно прав для отклонения заявки');
+          return;
+        }
         updateData.status = 'rejected';
         toast.error('Заявка отклонена');
       } else if (action === 'working') {

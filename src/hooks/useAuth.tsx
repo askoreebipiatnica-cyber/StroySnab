@@ -130,33 +130,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (docSnap.exists()) {
             const data = docSnap.data();
             const role = (data.role || 'employee') as UserRole;
-            let companyId = data.companyId || 'shared-stroysnab-company-id';
+            const companyId = data.companyId || 'shared-stroysnab-company-id';
 
-            if (!data.companyId) {
-              updateDoc(doc(db, 'users', firebaseUser.uid), { companyId: 'shared-stroysnab-company-id' })
-                .then(() => console.log('Successfully aligned companyId to shared-stroysnab-company-id in Firestore!'))
-                .catch(err => console.error('Error auto-healing companyId:', err));
-            }
+            if (role === 'super_admin') {
+              if (!data.companyId) {
+                updateDoc(doc(db, 'users', firebaseUser.uid), { companyId: 'shared-stroysnab-company-id' })
+                  .catch(err => console.error('Error auto-healing companyId:', err));
+              }
 
-            if (companyId === 'shared-stroysnab-company-id') {
-              // Sync/Verify the existence of the shared company
-              migrateLegacyResourcesToSharedCompany();
-              const compRef = doc(db, 'companies', 'shared-stroysnab-company-id');
-              getDoc(compRef).then((compSnap) => {
-                if (!compSnap.exists()) {
-                  setDoc(compRef, {
-                    name: 'Снаб-Эксперт',
-                    createdAt: new Date().toISOString(),
-                    settings: {
-                      currency: 'RUB',
-                      vat: 20
-                    }
-                  }).then(() => console.log('Created shared company Stroysnab!'))
-                    .catch(err => console.error('Error creating shared company:', err));
-                }
-              }).catch(err => {
-                console.warn('Silent fallback for shared company validation:', err);
-              });
+              if (companyId === 'shared-stroysnab-company-id') {
+                migrateLegacyResourcesToSharedCompany();
+                const compRef = doc(db, 'companies', 'shared-stroysnab-company-id');
+                getDoc(compRef).then((compSnap) => {
+                  if (!compSnap.exists()) {
+                    setDoc(compRef, {
+                      id: 'shared-stroysnab-company-id',
+                      name: 'Снаб-Эксперт',
+                      ownerId: firebaseUser.uid,
+                      createdAt: new Date().toISOString(),
+                      settings: {
+                        currency: 'RUB',
+                        vat: 20,
+                      },
+                    }).catch(err => console.error('Error creating shared company:', err));
+                  }
+                }).catch(err => {
+                  console.warn('Silent fallback for shared company validation:', err);
+                });
+              }
             }
 
             setProfile({ uid: firebaseUser.uid, ...data, role, companyId } as UserProfile);

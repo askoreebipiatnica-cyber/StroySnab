@@ -37,6 +37,7 @@ import {
 import { toast } from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
+import { isAllowedUploadFile, isSafeAttachmentUrl, SAFE_FILE_ACCEPT, sanitizeSpreadsheetCell } from '../lib/utils';
 
 
 export default function Companies() {
@@ -70,6 +71,13 @@ export default function Companies() {
   const handleRequisitesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const validation = isAllowedUploadFile(file);
+    if (!validation.ok) {
+      toast.error(validation.error);
+      e.target.value = '';
+      return;
+    }
 
     const fileToBase64 = (f: File): Promise<string> => {
       return new Promise<string>((resolve, reject) => {
@@ -149,10 +157,15 @@ export default function Companies() {
       toast.error('Файл реквизитов отсутствует');
       return;
     }
+    if (!isSafeAttachmentUrl(requisites.base64)) {
+      toast.error('Небезопасный формат файла реквизитов');
+      return;
+    }
     try {
       const link = document.createElement('a');
       link.href = requisites.base64;
-      link.download = requisites.name;
+      link.download = requisites.name || 'requisites';
+      link.rel = 'noopener noreferrer';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -316,13 +329,20 @@ export default function Companies() {
     }
   };
 
-  const deleteContractor = async (id: string, name: string) => {
+  const [isDeletingContractor, setIsDeletingContractor] = useState(false);
+
+  const deleteContractor = async (id: string, _name: string) => {
+    setIsDeletingContractor(true);
     try {
       await deleteDoc(doc(db, 'contractors', id));
       toast.success('Подрядчик удален');
+      setDeleteModalOpen(false);
+      setContractorToDelete(null);
       loadAllData();
     } catch (err: any) {
       toast.error('Ошибка удаления: ' + err.message);
+    } finally {
+      setIsDeletingContractor(false);
     }
   };
 
@@ -509,7 +529,19 @@ export default function Companies() {
   const handleMailFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
       const filesArray = Array.from(e.target.files);
-      setMailAttachments([...mailAttachments, ...filesArray]);
+      const validFiles: File[] = [];
+      for (const f of filesArray) {
+        const check = isAllowedUploadFile(f);
+        if (!check.ok) {
+          toast.error(`${f.name}: ${check.error}`);
+        } else {
+          validFiles.push(f);
+        }
+      }
+      if (validFiles.length > 0) {
+        setMailAttachments([...mailAttachments, ...validFiles]);
+      }
+      e.target.value = '';
     }
   };
 
@@ -531,20 +563,20 @@ export default function Companies() {
 
         if (employees.length === 0) {
           rows.push({
-            'Наименование организации': comp.name || '—',
+            'Наименование организации': sanitizeSpreadsheetCell(comp.name || '—'),
             'ФИО сотрудника': '—',
             'Должность': '—',
-            'Номер телефона': comp.contacts || '—',
+            'Номер телефона': sanitizeSpreadsheetCell(comp.contacts || '—'),
             'Email': '—'
           });
         } else {
           employees.forEach((emp: any) => {
             rows.push({
-              'Наименование организации': comp.name || '—',
-              'ФИО сотрудника': emp.fullName || '—',
-              'Должность': emp.position || '—',
-              'Номер телефона': emp.phone || '—',
-              'Email': (emp.emails || []).join(', ') || '—'
+              'Наименование организации': sanitizeSpreadsheetCell(comp.name || '—'),
+              'ФИО сотрудника': sanitizeSpreadsheetCell(emp.fullName || '—'),
+              'Должность': sanitizeSpreadsheetCell(emp.position || '—'),
+              'Номер телефона': sanitizeSpreadsheetCell(emp.phone || '—'),
+              'Email': sanitizeSpreadsheetCell((emp.emails || []).join(', ') || '—')
             });
           });
         }
@@ -1001,7 +1033,10 @@ export default function Companies() {
 
                         {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
                           <button 
-                            onClick={() => deleteContractor(comp.id, comp.name)}
+                            onClick={() => {
+                              setContractorToDelete(comp);
+                              setDeleteModalOpen(true);
+                            }}
                             className="p-2.5 bg-slate-50 dark:bg-slate-800 hover:bg-rose-50 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 transition-all cursor-pointer min-h-[40px] flex items-center justify-center"
                             title="Удалить подрядчика"
                           >
@@ -1621,6 +1656,7 @@ export default function Companies() {
                       <input 
                         type="file" 
                         multiple 
+                        accept={SAFE_FILE_ACCEPT}
                         className="hidden" 
                         onChange={handleMailFileSelect} 
                       />
@@ -1686,8 +1722,17 @@ export default function Companies() {
         </div>
       )}
 
-
-
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={() => {
+          setDeleteModalOpen(false);
+          setContractorToDelete(null);
+        }}
+        onConfirm={() => contractorToDelete && deleteContractor(contractorToDelete.id, contractorToDelete.name)}
+        title="Удаление подрядчика"
+        entityName={contractorToDelete?.name || ''}
+        entityTypeLabel="подрядчика"
+      />
     </div>
   );
 }

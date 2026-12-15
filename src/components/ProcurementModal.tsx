@@ -12,7 +12,7 @@ import { db, storage } from '../lib/firebase';
 import { collection, addDoc, doc, updateDoc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { toast } from 'react-hot-toast';
-import { cn } from '../lib/utils';
+import { cn, isAllowedUploadFile, SAFE_FILE_ACCEPT } from '../lib/utils';
 
 interface ProcurementModalProps {
   isOpen: boolean;
@@ -32,6 +32,12 @@ export default function ProcurementModal({ isOpen, onClose, request, profile, on
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      const validation = isAllowedUploadFile(file);
+      if (!validation.ok) {
+        toast.error(validation.error);
+        e.target.value = '';
+        return;
+      }
       setAttachment(file);
       
       if (previewUrl) {
@@ -73,10 +79,12 @@ export default function ProcurementModal({ isOpen, onClose, request, profile, on
     setLoading(true);
     try {
       // 1. Update Request Status & Assign Procurement Specialist
+      const nowIso = new Date().toISOString();
       const requestRef = doc(db, 'requests', request.id);
       const updatePayload: any = {
         status: 'working',
-        workingAt: new Date().toISOString(),
+        workingAt: nowIso,
+        updatedAt: nowIso,
         procurementUserId: profile?.uid || 'unknown',
         procurementUserName: profile?.fullName || 'Снабженец',
         procurementUserEmail: profile?.email || '',
@@ -191,6 +199,7 @@ export default function ProcurementModal({ isOpen, onClose, request, profile, on
           name: attachment.name,
           type: attachment.type,
           size: attachment.size,
+          url: finalFileUrl,
           fileUrl: finalFileUrl,
           uploadedBy: profile?.fullName || 'Снабженец',
           uploadedById: profile?.uid || 'unknown',
@@ -308,6 +317,7 @@ export default function ProcurementModal({ isOpen, onClose, request, profile, on
                   <input 
                     ref={fileInputRef} 
                     type="file" 
+                    accept={SAFE_FILE_ACCEPT}
                     className="hidden" 
                     onChange={handleFileSelect} 
                   />

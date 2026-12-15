@@ -248,13 +248,15 @@ CREATE TRIGGER update_requests_updated_at
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger AS $$
 BEGIN
+    -- Никогда не доверяем клиентским метаданным (raw_user_meta_data->>'role') при регистрации.
+    -- Новым пользователям по умолчанию назначается роль с минимальными привилегиями ('employee').
     INSERT INTO public.users (id, email, full_name, role, company_id, created_at)
     VALUES (
         NEW.id,
         NEW.email,
         COALESCE(NEW.raw_user_meta_data->>'fullName', NEW.raw_user_meta_data->>'full_name', 'Сотрудник СУ'),
-        COALESCE(NEW.raw_user_meta_data->>'role', 'employee'),
-        COALESCE((NEW.raw_user_meta_data->>'companyId')::uuid, NULL),
+        'employee',
+        NULL,
         COALESCE(NEW.created_at, now())
     );
     RETURN NEW;
@@ -280,14 +282,48 @@ AS $$
     SELECT company_id FROM public.users WHERE id = auth.uid();
 $$;
 
--- Helper 2: Проверка, является ли пользователь администратором
-CREATE OR REPLACE FUNCTION public.is_auth_admin()
+-- Helper 2: Получение роли текущего пользователя
+CREATE OR REPLACE FUNCTION public.get_auth_role()
+RETURNS text
+LANGUAGE sql
+STABLE SECURITY DEFINER
+PARALLEL SAFE
+AS $$
+    SELECT role FROM public.users WHERE id = auth.uid();
+$$;
+
+-- Helper 3: Глобальный супер-администратор
+CREATE OR REPLACE FUNCTION public.is_auth_super_admin()
 RETURNS boolean
 LANGUAGE sql
 STABLE SECURITY DEFINER
 PARALLEL SAFE
 AS $$
-    SELECT COALESCE(role IN ('admin', 'super_admin'), false) FROM public.users WHERE id = auth.uid();
+    SELECT COALESCE(role = 'super_admin', false) FROM public.users WHERE id = auth.uid();
+$$;
+
+-- Helper 4: Администратор в рамках своей компании
+CREATE OR REPLACE FUNCTION public.is_auth_company_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE SECURITY DEFINER
+PARALLEL SAFE
+AS $$
+    SELECT COALESCE(role = 'admin', false) FROM public.users WHERE id = auth.uid();
+$$;
+
+-- Helper 5: Проверка принадлежности заявки к компании пользователя
+CREATE OR REPLACE FUNCTION public.can_access_request(target_request_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE SECURITY DEFINER
+PARALLEL SAFE
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.requests r
+        WHERE r.id = target_request_id
+          AND (public.is_auth_super_admin() OR r.company_id = public.get_auth_company_id())
+    );
 $$;
 
 
@@ -307,68 +343,155 @@ ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
 
 -- POLICIES: companies
-CREATE POLICY select_companies ON public.companies FOR SELECT TO authenticated USING (true);
-CREATE POLICY insert_companies ON public.companies FOR INSERT TO authenticated WITH CHECK (true);
-CREATE POLICY update_companies ON public.companies FOR UPDATE TO authenticated USING (is_auth_admin() OR id = get_auth_company_id());
+CREATE POLICY select_companies ON public.companies FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR id = get_auth_company_id());
+CREATE POLICY insert_companies ON public.companies FOR INSERT TO authenticated
+    WITH CHECK (auth.uid() IS NOT NULL);
+CREATE POLICY update_companies ON public.companies FOR UPDATE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND id = get_auth_company_id()))
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND id = get_auth_company_id()));
+CREATE POLICY delete_companies ON public.companies FOR DELETE TO authenticated
+    USING (is_auth_super_admin());
 
--- POLICIES: users
-CREATE POLICY select_users ON public.users FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_users ON public.users FOR INSERT TO authenticated WITH CHECK (id = auth.uid() OR is_auth_admin());
-CREATE POLICY update_users ON public.users FOR UPDATE TO authenticated USING (id = auth.uid() OR is_auth_admin());
-CREATE POLICY delete_users ON public.users FOR DELETE TO authenticated USING (is_auth_admin());
+-- POLICIES: users (строгая защита от самоповышения роли и смены компании)
+CREATE POLICY select_users ON public.users FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR id = auth.uid() OR company_id = get_auth_company_id());
+CREATE POLICY insert_users ON public.users FOR INSERT TO authenticated
+    WITH CHECK (
+        is_auth_super_admin()
+        OR (is_auth_company_admin() AND company_id = get_auth_company_id() AND role <> 'super_admin')
+        OR (id = auth.uid() AND role = 'employee')
+    );
+CREATE POLICY update_users ON public.users FOR UPDATE TO authenticated
+    USING (
+        is_auth_super_admin()
+        OR (is_auth_company_admin() AND company_id = get_auth_company_id() AND role <> 'super_admin')
+        OR id = auth.uid()
+    )
+    WITH CHECK (
+        is_auth_super_admin()
+        OR (is_auth_company_admin() AND company_id = get_auth_company_id() AND role <> 'super_admin')
+        OR (id = auth.uid() AND role = get_auth_role() AND company_id IS NOT DISTINCT FROM get_auth_company_id())
+    );
+CREATE POLICY delete_users ON public.users FOR DELETE TO authenticated
+    USING (
+        is_auth_super_admin()
+        OR (is_auth_company_admin() AND company_id = get_auth_company_id() AND role <> 'super_admin' AND id <> auth.uid())
+    );
 
 -- POLICIES: projects
-CREATE POLICY select_projects ON public.projects FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_projects ON public.projects FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_projects ON public.projects FOR UPDATE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY delete_projects ON public.projects FOR DELETE TO authenticated USING (is_auth_admin());
+CREATE POLICY select_projects ON public.projects FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY insert_projects ON public.projects FOR INSERT TO authenticated
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY update_projects ON public.projects FOR UPDATE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()))
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY delete_projects ON public.projects FOR DELETE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
 
 -- POLICIES: budget_codes
-CREATE POLICY select_budget_codes ON public.budget_codes FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_budget_codes ON public.budget_codes FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_budget_codes ON public.budget_codes FOR UPDATE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY delete_budget_codes ON public.budget_codes FOR DELETE TO authenticated USING (is_auth_admin());
+CREATE POLICY select_budget_codes ON public.budget_codes FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY insert_budget_codes ON public.budget_codes FOR INSERT TO authenticated
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY update_budget_codes ON public.budget_codes FOR UPDATE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()))
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY delete_budget_codes ON public.budget_codes FOR DELETE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
 
 -- POLICIES: suppliers
-CREATE POLICY select_suppliers ON public.suppliers FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_suppliers ON public.suppliers FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_suppliers ON public.suppliers FOR UPDATE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY delete_suppliers ON public.suppliers FOR DELETE TO authenticated USING (is_auth_admin());
+CREATE POLICY select_suppliers ON public.suppliers FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY insert_suppliers ON public.suppliers FOR INSERT TO authenticated
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY update_suppliers ON public.suppliers FOR UPDATE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()))
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY delete_suppliers ON public.suppliers FOR DELETE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
 
 -- POLICIES: internal_companies
-CREATE POLICY select_internal_companies ON public.internal_companies FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_internal_companies ON public.internal_companies FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_internal_companies ON public.internal_companies FOR UPDATE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY delete_internal_companies ON public.internal_companies FOR DELETE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
+CREATE POLICY select_internal_companies ON public.internal_companies FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY insert_internal_companies ON public.internal_companies FOR INSERT TO authenticated
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY update_internal_companies ON public.internal_companies FOR UPDATE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()))
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY delete_internal_companies ON public.internal_companies FOR DELETE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
 
 -- POLICIES: contractors
-CREATE POLICY select_contractors ON public.contractors FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_contractors ON public.contractors FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_contractors ON public.contractors FOR UPDATE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY delete_contractors ON public.contractors FOR DELETE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
+CREATE POLICY select_contractors ON public.contractors FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY insert_contractors ON public.contractors FOR INSERT TO authenticated
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY update_contractors ON public.contractors FOR UPDATE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()))
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY delete_contractors ON public.contractors FOR DELETE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
 
--- POLICIES: requests
-CREATE POLICY select_requests ON public.requests FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_requests ON public.requests FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_requests ON public.requests FOR UPDATE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY delete_requests ON public.requests FOR DELETE TO authenticated USING (is_auth_admin() OR (company_id = get_auth_company_id() AND status = 'draft'));
+-- POLICIES: requests (строгий ролевой цикл)
+CREATE POLICY select_requests ON public.requests FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY insert_requests ON public.requests FOR INSERT TO authenticated
+    WITH CHECK (
+        is_auth_super_admin()
+        OR (company_id = get_auth_company_id() AND author_id = auth.uid() AND status IN ('draft', 'pending'))
+    );
+CREATE POLICY update_requests ON public.requests FOR UPDATE TO authenticated
+    USING (
+        is_auth_super_admin()
+        OR (is_auth_company_admin() AND company_id = get_auth_company_id())
+        OR (company_id = get_auth_company_id() AND author_id = auth.uid() AND status = 'draft')
+    )
+    WITH CHECK (
+        is_auth_super_admin()
+        OR (is_auth_company_admin() AND company_id = get_auth_company_id())
+        OR (company_id = get_auth_company_id() AND author_id = auth.uid() AND status IN ('draft', 'pending'))
+    );
+CREATE POLICY delete_requests ON public.requests FOR DELETE TO authenticated
+    USING (
+        is_auth_super_admin()
+        OR (is_auth_company_admin() AND company_id = get_auth_company_id())
+        OR (company_id = get_auth_company_id() AND author_id = auth.uid() AND status = 'draft')
+    );
 
 -- POLICIES: request_items
-CREATE POLICY select_request_items ON public.request_items FOR SELECT TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY insert_request_items ON public.request_items FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_request_items ON public.request_items FOR UPDATE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
-CREATE POLICY delete_request_items ON public.request_items FOR DELETE TO authenticated USING (is_auth_admin() OR company_id = get_auth_company_id());
+CREATE POLICY select_request_items ON public.request_items FOR SELECT TO authenticated
+    USING (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY insert_request_items ON public.request_items FOR INSERT TO authenticated
+    WITH CHECK (is_auth_super_admin() OR (company_id = get_auth_company_id() AND can_access_request(request_id)));
+CREATE POLICY update_request_items ON public.request_items FOR UPDATE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()))
+    WITH CHECK (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
+CREATE POLICY delete_request_items ON public.request_items FOR DELETE TO authenticated
+    USING (is_auth_super_admin() OR (is_auth_company_admin() AND company_id = get_auth_company_id()));
 
--- POLICIES: request_attachments (Свободный доступ в рамках компании для файлов)
-CREATE POLICY select_request_attachments ON public.request_attachments FOR SELECT TO authenticated USING (true);
-CREATE POLICY write_request_attachments ON public.request_attachments FOR ALL TO authenticated USING (true);
+-- POLICIES: request_attachments (строгая изоляция через родительскую заявку)
+CREATE POLICY select_request_attachments ON public.request_attachments FOR SELECT TO authenticated
+    USING (can_access_request(request_id));
+CREATE POLICY insert_request_attachments ON public.request_attachments FOR INSERT TO authenticated
+    WITH CHECK (can_access_request(request_id));
+CREATE POLICY delete_request_attachments ON public.request_attachments FOR DELETE TO authenticated
+    USING ((is_auth_super_admin() OR is_auth_company_admin()) AND can_access_request(request_id));
 
--- POLICIES: request_audit_logs
-CREATE POLICY select_request_audit_logs ON public.request_audit_logs FOR SELECT TO authenticated USING (true);
-CREATE POLICY write_request_audit_logs ON public.request_audit_logs FOR INSERT TO authenticated WITH CHECK (true);
+-- POLICIES: request_audit_logs (неизменяемый журнал, только чтение и добавление в рамках компании)
+CREATE POLICY select_request_audit_logs ON public.request_audit_logs FOR SELECT TO authenticated
+    USING (can_access_request(request_id));
+CREATE POLICY insert_request_audit_logs ON public.request_audit_logs FOR INSERT TO authenticated
+    WITH CHECK (can_access_request(request_id) AND user_id = auth.uid());
 
 -- POLICIES: notifications
-CREATE POLICY select_notifications ON public.notifications FOR SELECT TO authenticated USING (user_id = auth.uid() OR is_auth_admin());
-CREATE POLICY insert_notifications ON public.notifications FOR INSERT TO authenticated WITH CHECK (company_id = get_auth_company_id());
-CREATE POLICY update_notifications ON public.notifications FOR UPDATE TO authenticated USING (user_id = auth.uid());
-CREATE POLICY delete_notifications ON public.notifications FOR DELETE TO authenticated USING (user_id = auth.uid() OR is_auth_admin());
+CREATE POLICY select_notifications ON public.notifications FOR SELECT TO authenticated
+    USING (user_id = auth.uid() OR is_auth_super_admin());
+CREATE POLICY insert_notifications ON public.notifications FOR INSERT TO authenticated
+    WITH CHECK (is_auth_super_admin() OR company_id = get_auth_company_id());
+CREATE POLICY update_notifications ON public.notifications FOR UPDATE TO authenticated
+    USING (user_id = auth.uid())
+    WITH CHECK (user_id = auth.uid());
+CREATE POLICY delete_notifications ON public.notifications FOR DELETE TO authenticated
+    USING (user_id = auth.uid() OR is_auth_super_admin());

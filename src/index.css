@@ -1,8 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--ui-font-sans, "Inter", ui-sans-serif, system-ui, sans-serif);
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-primary-50: var(--primary-50);
@@ -18,10 +18,16 @@
   --color-primary-950: var(--primary-950);
 }
 
-@variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
+/* ============================================================================
+   1. STANDARD THEME & 6 ACCENT COLOR SCHEMES (Preserved Default)
+   ============================================================================ */
 :root {
   color-scheme: light;
+  --ui-font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --ui-font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
+
   /* Slate - Default */
   --primary-50: #f8fafc;
   --primary-100: #f1f5f9;
@@ -34,10 +40,54 @@
   --primary-800: #1e293b;
   --primary-900: #0f172a;
   --primary-950: #020617;
+
+  /* Semantic UI Theme Tokens (Standard Light) */
+  --ui-canvas-bg: #f8fafc;
+  --ui-canvas-image: none;
+  --ui-canvas-size: auto;
+  --ui-sidebar-bg: #ffffff;
+  --ui-sidebar-border: #e2e8f0;
+  --ui-sidebar-blur: none;
+  --ui-header-bg: #ffffff;
+  --ui-header-border: #e2e8f0;
+  --ui-header-blur: none;
+  --ui-card-bg: #ffffff;
+  --ui-card-border: #e2e8f0;
+  --ui-card-border-width: 1px;
+  --ui-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --ui-card-radius: 1rem;
+  --ui-surface-subtle: #f8fafc;
+  --ui-input-bg: #ffffff;
+  --ui-input-border: #e2e8f0;
+  --ui-btn-radius: 0.75rem;
+  --ui-btn-border: transparent;
+  --ui-btn-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  --ui-btn-active-y: 0px;
+  --ui-nav-radius: 0.5rem;
+  --ui-nav-hover-bg: #f1f5f9;
+  --ui-nav-active-bg: var(--primary-900);
+  --ui-nav-active-text: #ffffff;
+  --ui-nav-active-shadow: 0 8px 18px -4px rgba(15, 23, 42, 0.22);
+  --ui-login-header-bg: #0f172a;
+  --ui-login-header-text: #ffffff;
+  --ui-login-header-sub: #94a3b8;
 }
 
 :root.dark {
   color-scheme: dark;
+  --ui-canvas-bg: #020617;
+  --ui-sidebar-bg: #0f172a;
+  --ui-sidebar-border: #1e293b;
+  --ui-header-bg: #0f172a;
+  --ui-header-border: #1e293b;
+  --ui-card-bg: #0f172a;
+  --ui-card-border: #1e293b;
+  --ui-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  --ui-surface-subtle: #1e293b;
+  --ui-input-bg: #1e293b;
+  --ui-input-border: #334155;
+  --ui-nav-hover-bg: #1e293b;
+  --ui-login-header-bg: #020617;
 }
 
 [data-theme='indigo'] {
@@ -110,18 +160,501 @@
   --primary-950: #2e1065;
 }
 
+/* ============================================================================
+   2. CONSTRUCTION 1: «CAD» (AutoCAD & Revit Precision Engineering Workspace)
+   ============================================================================ */
+:root[data-ui-theme='blueprint'] {
+  --ui-font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --ui-font-display: "JetBrains Mono", ui-monospace, monospace;
+
+  --primary-50: #f0f9ff;
+  --primary-100: #e0f2fe;
+  --primary-200: #bae6fd;
+  --primary-300: #7dd3fc;
+  --primary-400: #38bdf8;
+  --primary-500: #0ea5e9;
+  --primary-600: #0284c7;
+  --primary-700: #0369a1;
+  --primary-800: #075985;
+  --primary-900: #0284c7;
+  --primary-950: #0c4a6e;
+
+  --ui-canvas-bg: #edf1f6;
+  --ui-canvas-image: none;
+  --ui-canvas-size: auto;
+  --ui-sidebar-bg: #1b2028;
+  --ui-sidebar-border: #2c3543;
+  --ui-header-bg: #191e26;
+  --ui-header-border: #2a3342;
+  --ui-header-blur: none;
+  --ui-card-bg: rgba(255, 255, 255, 0.96);
+  --ui-card-border: #c5d0dd;
+  --ui-card-border-width: 1px;
+  --ui-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --ui-card-radius: 3px;
+  --ui-surface-subtle: #f3f6fa;
+  --ui-input-bg: #ffffff;
+  --ui-input-border: #b8c5d6;
+  --ui-btn-radius: 3px;
+  --ui-btn-border: #0369a1;
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(2, 132, 199, 0.24);
+  --ui-btn-active-y: 1px;
+  --ui-nav-radius: 3px;
+  --ui-nav-hover-bg: rgba(56, 189, 248, 0.12);
+  --ui-nav-active-bg: #0284c7;
+  --ui-nav-active-text: #ffffff;
+  --ui-nav-active-shadow: none;
+  --ui-login-header-bg: #191e26;
+  --ui-login-header-text: #ffffff;
+  --ui-login-header-sub: #7dd3fc;
+}
+
+:root.dark[data-ui-theme='blueprint'] {
+  --primary-50: #0c2233;
+  --primary-100: #10324a;
+  --primary-400: #38bdf8;
+  --primary-500: #0ea5e9;
+  --primary-600: #0284c7;
+  --primary-800: #0369a1;
+  --primary-900: #0284c7;
+
+  --ui-canvas-bg: #12161d;
+  --ui-sidebar-bg: #161b22;
+  --ui-sidebar-border: #2a3342;
+  --ui-header-bg: #161b22;
+  --ui-header-border: #2a3342;
+  --ui-card-bg: rgba(27, 33, 43, 0.96);
+  --ui-card-border: #2e3847;
+  --ui-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --ui-surface-subtle: #161b23;
+  --ui-input-bg: #12161d;
+  --ui-input-border: #334052;
+  --ui-btn-border: #38bdf8;
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 4px rgba(14, 165, 233, 0.28);
+  --ui-nav-hover-bg: rgba(56, 189, 248, 0.12);
+  --ui-nav-active-bg: #0284c7;
+  --ui-nav-active-text: #ffffff;
+  --ui-login-header-bg: #161b22;
+}
+
+/* ============================================================================
+   3. CONSTRUCTION 2: «МОНОЛИТ» (Cool Architectural Gray Concrete & Forged Steel)
+   ============================================================================ */
+:root[data-ui-theme='concrete'] {
+  --ui-font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --ui-font-display: "Oswald", "Manrope", ui-sans-serif, sans-serif;
+
+  --primary-50: #f2f5f8;
+  --primary-100: #e3e9ef;
+  --primary-200: #c8d2dc;
+  --primary-300: #a2b2c2;
+  --primary-400: #768b9f;
+  --primary-500: #556b7f;
+  --primary-600: #3f5264;
+  --primary-700: #324150;
+  --primary-800: #27333f;
+  --primary-900: #2c3844;
+  --primary-950: #171f27;
+
+  --ui-canvas-bg: #d7dce2;
+  --ui-canvas-image: none;
+  --ui-canvas-size: auto;
+  --ui-sidebar-bg: #1e252d;
+  --ui-sidebar-border: #34404d;
+  --ui-header-bg: rgba(235, 239, 244, 0.92);
+  --ui-header-border: #b6c0cb;
+  --ui-header-blur: blur(10px);
+  --ui-card-bg: rgba(246, 248, 250, 0.95);
+  --ui-card-border: #bac3ce;
+  --ui-card-border-width: 2px;
+  --ui-card-shadow: 0 3px 0 rgba(30, 41, 59, 0.12);
+  --ui-card-radius: 4px;
+  --ui-surface-subtle: #e6ebf0;
+  --ui-input-bg: #f8fafc;
+  --ui-input-border: #adb8c4;
+  --ui-btn-radius: 4px;
+  --ui-btn-border: #1a232c;
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 3px 0 #182028;
+  --ui-btn-active-y: 2px;
+  --ui-nav-radius: 4px;
+  --ui-nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --ui-nav-active-bg: #3e5266;
+  --ui-nav-active-text: #ffffff;
+  --ui-nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  --ui-login-header-bg: #1f2832;
+  --ui-login-header-text: #ffffff;
+  --ui-login-header-sub: #cbd5e1;
+}
+
+:root.dark[data-ui-theme='concrete'] {
+  --primary-400: #93acc4;
+  --primary-500: #6f8aa4;
+  --primary-600: #55708a;
+  --primary-800: #3a4e62;
+  --primary-900: #43586d;
+
+  --ui-canvas-bg: #13171c;
+  --ui-sidebar-bg: #151a20;
+  --ui-sidebar-border: #2e3844;
+  --ui-header-bg: rgba(22, 27, 33, 0.92);
+  --ui-header-border: #333e4b;
+  --ui-card-bg: rgba(29, 35, 43, 0.95);
+  --ui-card-border: #384351;
+  --ui-card-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  --ui-surface-subtle: #181e25;
+  --ui-input-bg: #14191f;
+  --ui-input-border: #404c5b;
+  --ui-btn-border: #6d88a3;
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 0 #0b0e12;
+  --ui-nav-hover-bg: rgba(255, 255, 255, 0.07);
+  --ui-nav-active-bg: #43586d;
+  --ui-nav-active-text: #ffffff;
+  --ui-login-header-bg: #1a212a;
+}
+
+/* ============================================================================
+   4. CONSTRUCTION 3: «ОБЪЕКТ» (Sleek Industrial Steel & Safety-Amber Console)
+   ============================================================================ */
+:root[data-ui-theme='site'] {
+  --ui-font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --ui-font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
+
+  --primary-50: #fff8eb;
+  --primary-100: #feefc7;
+  --primary-200: #fdd98a;
+  --primary-300: #fbbf4d;
+  --primary-400: #f59e0b;
+  --primary-500: #d97706;
+  --primary-600: #c2590a;
+  --primary-700: #9a4307;
+  --primary-800: #7c350a;
+  --primary-900: #c2590a;
+  --primary-950: #451a03;
+
+  --ui-canvas-bg: #e8ecf1;
+  --ui-canvas-image: repeating-linear-gradient(
+    -45deg,
+    rgba(22, 25, 31, 0.03) 0px,
+    rgba(22, 25, 31, 0.03) 1px,
+    transparent 1px,
+    transparent 14px
+  );
+  --ui-canvas-size: auto;
+  --ui-sidebar-bg: #15181e;
+  --ui-sidebar-border: #2c313b;
+  --ui-header-bg: #15181e;
+  --ui-header-border: #2c313b;
+  --ui-header-blur: none;
+  --ui-card-bg: #ffffff;
+  --ui-card-border: #cbd2dc;
+  --ui-card-border-width: 1.5px;
+  --ui-card-shadow: 0 2px 6px rgba(15, 23, 42, 0.06), inset 0 2px 0 rgba(245, 158, 11, 0.22);
+  --ui-card-radius: 6px;
+  --ui-surface-subtle: #f1f4f8;
+  --ui-input-bg: #f8fafc;
+  --ui-input-border: #bcc5d2;
+  --ui-btn-radius: 6px;
+  --ui-btn-border: #92400e;
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 0 #78350f;
+  --ui-btn-active-y: 1px;
+  --ui-nav-radius: 6px;
+  --ui-nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --ui-nav-active-bg: #f59e0b;
+  --ui-nav-active-text: #111317;
+  --ui-nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #92400e;
+  --ui-login-header-bg: #15181e;
+  --ui-login-header-text: #ffffff;
+  --ui-login-header-sub: #fbbf24;
+}
+
+:root.dark[data-ui-theme='site'] {
+  --primary-400: #fbbf24;
+  --primary-500: #f59e0b;
+  --primary-600: #d97706;
+  --primary-800: #9a4307;
+  --primary-900: #d97706;
+
+  --ui-canvas-bg: #111317;
+  --ui-canvas-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 14px
+  );
+  --ui-sidebar-bg: #15181e;
+  --ui-sidebar-border: #2a2f3a;
+  --ui-header-bg: #15181e;
+  --ui-header-border: #2a2f3a;
+  --ui-card-bg: #1b1f26;
+  --ui-card-border: #303744;
+  --ui-card-shadow: 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 2px 0 rgba(245, 158, 11, 0.25);
+  --ui-surface-subtle: #15181e;
+  --ui-input-bg: #13161b;
+  --ui-input-border: #3a4252;
+  --ui-btn-border: #fbbf24;
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 0 #78350f;
+  --ui-nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --ui-nav-active-bg: #f59e0b;
+  --ui-nav-active-text: #111317;
+  --ui-login-header-bg: #15181e;
+}
+
+/* ============================================================================
+   5. OS 1: «macOS СВЕТЛАЯ» (Desktop + Menu Bar + Glass Window + Dock)
+   ============================================================================ */
+:root[data-ui-theme='macos-light'] {
+  --ui-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, ui-sans-serif, sans-serif;
+  --ui-font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, ui-sans-serif, sans-serif;
+
+  --primary-50: #eff7ff;
+  --primary-100: #dbeeff;
+  --primary-200: #b8dcff;
+  --primary-300: #80c0ff;
+  --primary-400: #3d9eff;
+  --primary-500: #0a84ff;
+  --primary-600: #007aff;
+  --primary-700: #0066d6;
+  --primary-800: #0051ab;
+  --primary-900: #007aff;
+  --primary-950: #003470;
+
+  --ui-canvas-bg: #dfe8f3;
+  --ui-canvas-image:
+    radial-gradient(circle at 12% 8%, rgba(0, 122, 255, 0.14), transparent 45%),
+    radial-gradient(circle at 88% 88%, rgba(90, 200, 250, 0.14), transparent 45%);
+  --ui-canvas-size: 100% 100%;
+  --ui-sidebar-bg: rgba(246, 248, 252, 0.72);
+  --ui-sidebar-border: rgba(255, 255, 255, 0.6);
+  --ui-sidebar-blur: blur(26px) saturate(180%);
+  --ui-header-bg: rgba(248, 250, 253, 0.72);
+  --ui-header-border: rgba(0, 0, 0, 0.08);
+  --ui-header-blur: blur(24px) saturate(180%);
+  --ui-card-bg: rgba(255, 255, 255, 0.86);
+  --ui-card-border: rgba(15, 23, 42, 0.08);
+  --ui-card-border-width: 1px;
+  --ui-card-shadow: 0 4px 20px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --ui-card-radius: 14px;
+  --ui-surface-subtle: rgba(241, 244, 249, 0.76);
+  --ui-input-bg: rgba(255, 255, 255, 0.88);
+  --ui-input-border: rgba(15, 23, 42, 0.14);
+  --ui-btn-radius: 10px;
+  --ui-btn-border: rgba(0, 88, 189, 0.25);
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 2px 8px rgba(0, 122, 255, 0.28);
+  --ui-btn-active-y: 0px;
+  --ui-nav-radius: 10px;
+  --ui-nav-hover-bg: rgba(0, 0, 0, 0.055);
+  --ui-nav-active-bg: #007aff;
+  --ui-nav-active-text: #ffffff;
+  --ui-nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 4px 12px rgba(0, 122, 255, 0.32);
+  --ui-login-header-bg: #0066d6;
+  --ui-login-header-text: #ffffff;
+  --ui-login-header-sub: #dbeeff;
+}
+
+:root.dark[data-ui-theme='macos-light'] {
+  --primary-400: #409cff;
+  --primary-500: #0a84ff;
+  --primary-600: #0a84ff;
+  --primary-900: #0a84ff;
+
+  --ui-canvas-bg: #1a1d24;
+  --ui-sidebar-bg: rgba(32, 34, 40, 0.74);
+  --ui-sidebar-border: rgba(255, 255, 255, 0.12);
+  --ui-header-bg: rgba(30, 32, 38, 0.72);
+  --ui-header-border: rgba(255, 255, 255, 0.1);
+  --ui-card-bg: rgba(38, 40, 47, 0.86);
+  --ui-card-border: rgba(255, 255, 255, 0.11);
+  --ui-card-shadow: 0 8px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ui-surface-subtle: rgba(255, 255, 255, 0.06);
+  --ui-input-bg: rgba(24, 25, 30, 0.84);
+  --ui-input-border: rgba(255, 255, 255, 0.15);
+  --ui-btn-border: rgba(255, 255, 255, 0.22);
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 12px rgba(10, 132, 255, 0.35);
+  --ui-nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --ui-nav-active-bg: #0a84ff;
+  --ui-nav-active-text: #ffffff;
+  --ui-login-header-bg: #232630;
+}
+
+/* ============================================================================
+   6. OS 2: «macOS ТЕМНАЯ» (Pro Studio Space Gray + Smoked Glass + Dock)
+   ============================================================================ */
+:root[data-ui-theme='macos-dark'] {
+  --ui-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, ui-sans-serif, sans-serif;
+  --ui-font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, ui-sans-serif, sans-serif;
+
+  --primary-50: #eef0ff;
+  --primary-100: #dfe3ff;
+  --primary-200: #c3cafe;
+  --primary-300: #9da8fc;
+  --primary-400: #7785f8;
+  --primary-500: #5b69f0;
+  --primary-600: #4656e5;
+  --primary-700: #3846cf;
+  --primary-800: #2f3ba8;
+  --primary-900: #4656e5;
+  --primary-950: #1e2466;
+
+  --ui-canvas-bg: #e4e7ee;
+  --ui-canvas-image:
+    radial-gradient(circle at 82% 10%, rgba(70, 86, 229, 0.12), transparent 45%),
+    radial-gradient(circle at 18% 88%, rgba(100, 116, 139, 0.1), transparent 45%);
+  --ui-canvas-size: 100% 100%;
+  --ui-sidebar-bg: rgba(235, 238, 245, 0.78);
+  --ui-sidebar-border: rgba(15, 23, 42, 0.09);
+  --ui-sidebar-blur: blur(26px) saturate(160%);
+  --ui-header-bg: rgba(246, 247, 251, 0.78);
+  --ui-header-border: rgba(15, 23, 42, 0.09);
+  --ui-header-blur: blur(24px) saturate(160%);
+  --ui-card-bg: rgba(252, 253, 255, 0.9);
+  --ui-card-border: rgba(15, 23, 42, 0.09);
+  --ui-card-border-width: 1px;
+  --ui-card-shadow: 0 4px 20px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --ui-card-radius: 14px;
+  --ui-surface-subtle: rgba(236, 239, 246, 0.82);
+  --ui-input-bg: rgba(255, 255, 255, 0.92);
+  --ui-input-border: rgba(15, 23, 42, 0.14);
+  --ui-btn-radius: 10px;
+  --ui-btn-border: rgba(47, 59, 168, 0.28);
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 10px rgba(70, 86, 229, 0.28);
+  --ui-btn-active-y: 0px;
+  --ui-nav-radius: 10px;
+  --ui-nav-hover-bg: rgba(15, 23, 42, 0.06);
+  --ui-nav-active-bg: #4656e5;
+  --ui-nav-active-text: #ffffff;
+  --ui-nav-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 4px 12px rgba(70, 86, 229, 0.3);
+  --ui-login-header-bg: #26293d;
+  --ui-login-header-text: #ffffff;
+  --ui-login-header-sub: #c3cafe;
+}
+
+:root.dark[data-ui-theme='macos-dark'] {
+  --primary-400: #8794ff;
+  --primary-500: #6977f7;
+  --primary-600: #5564ee;
+  --primary-900: #4b57e8;
+
+  --ui-canvas-bg: #111216;
+  --ui-sidebar-bg: rgba(24, 24, 29, 0.78);
+  --ui-sidebar-border: rgba(255, 255, 255, 0.1);
+  --ui-header-bg: rgba(22, 22, 27, 0.76);
+  --ui-header-border: rgba(255, 255, 255, 0.09);
+  --ui-card-bg: rgba(34, 34, 40, 0.86);
+  --ui-card-border: rgba(255, 255, 255, 0.1);
+  --ui-card-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --ui-surface-subtle: rgba(255, 255, 255, 0.055);
+  --ui-input-bg: rgba(20, 20, 24, 0.86);
+  --ui-input-border: rgba(255, 255, 255, 0.14);
+  --ui-btn-border: rgba(255, 255, 255, 0.18);
+  --ui-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 3px 14px rgba(75, 87, 232, 0.38);
+  --ui-nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --ui-nav-active-bg: #4b57e8;
+  --ui-nav-active-text: #ffffff;
+  --ui-login-header-bg: #1c1d28;
+}
+
+/* ============================================================================
+   7. DESKTOP 3: «ФЛЮЕНТ» (Translucent Glass Window + 3D Wave Abstract + Taskbar)
+   ============================================================================ */
+:root[data-ui-theme='windows-fluent'] {
+  --ui-font-sans: "Manrope", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --ui-font-display: "Manrope", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+
+  --primary-50: #eff6fc;
+  --primary-100: #deecf9;
+  --primary-200: #c7e0f4;
+  --primary-300: #71afe5;
+  --primary-400: #2b88d8;
+  --primary-500: #0078d4;
+  --primary-600: #0067c0;
+  --primary-700: #005a9e;
+  --primary-800: #004578;
+  --primary-900: #0067c0;
+  --primary-950: #002e52;
+
+  --ui-canvas-bg: #dbe7f5;
+  --ui-canvas-image: none;
+  --ui-canvas-size: 100% 100%;
+  --ui-sidebar-bg: rgba(243, 248, 254, 0.78);
+  --ui-sidebar-border: rgba(15, 23, 42, 0.09);
+  --ui-sidebar-blur: blur(24px);
+  --ui-header-bg: rgba(243, 248, 254, 0.78);
+  --ui-header-border: rgba(15, 23, 42, 0.09);
+  --ui-header-blur: blur(24px);
+  --ui-card-bg: rgba(255, 255, 255, 0.84);
+  --ui-card-border: rgba(15, 23, 42, 0.09);
+  --ui-card-border-width: 1px;
+  --ui-card-shadow: 0 4px 16px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --ui-card-radius: 10px;
+  --ui-surface-subtle: rgba(244, 248, 253, 0.82);
+  --ui-input-bg: rgba(255, 255, 255, 0.9);
+  --ui-input-border: rgba(15, 23, 42, 0.16);
+  --ui-btn-radius: 6px;
+  --ui-btn-border: rgba(0, 0, 0, 0.09);
+  --ui-btn-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 103, 192, 0.22);
+  --ui-btn-active-y: 0px;
+  --ui-nav-radius: 6px;
+  --ui-nav-hover-bg: rgba(0, 0, 0, 0.05);
+  --ui-nav-active-bg: rgba(0, 103, 192, 0.12);
+  --ui-nav-active-text: #005a9e;
+  --ui-nav-active-shadow: none;
+  --ui-fluent-indicator: #0067c0;
+  --ui-login-header-bg: #005a9e;
+  --ui-login-header-text: #ffffff;
+  --ui-login-header-sub: #c7e0f4;
+}
+
+:root.dark[data-ui-theme='windows-fluent'] {
+  --primary-400: #60cdff;
+  --primary-500: #4cc2ff;
+  --primary-600: #0078d4;
+  --primary-800: #005a9e;
+  --primary-900: #0078d4;
+
+  --ui-canvas-bg: #0d1624;
+  --ui-sidebar-bg: rgba(20, 28, 40, 0.78);
+  --ui-sidebar-border: rgba(255, 255, 255, 0.1);
+  --ui-header-bg: rgba(20, 28, 40, 0.78);
+  --ui-header-border: rgba(255, 255, 255, 0.1);
+  --ui-card-bg: rgba(26, 35, 48, 0.82);
+  --ui-card-border: rgba(255, 255, 255, 0.11);
+  --ui-card-shadow: 0 6px 20px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --ui-surface-subtle: rgba(22, 30, 42, 0.82);
+  --ui-input-bg: rgba(18, 25, 36, 0.88);
+  --ui-input-border: rgba(255, 255, 255, 0.15);
+  --ui-btn-border: rgba(255, 255, 255, 0.16);
+  --ui-btn-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 120, 212, 0.3);
+  --ui-nav-hover-bg: rgba(255, 255, 255, 0.08);
+  --ui-nav-active-bg: rgba(76, 194, 255, 0.16);
+  --ui-nav-active-text: #8cd8ff;
+  --ui-fluent-indicator: #4cc2ff;
+  --ui-login-header-bg: #132842;
+}
+
+/* ============================================================================
+   BASE & UTILITIES
+   ============================================================================ */
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 font-sans antialiased transition-colors duration-300;
+    font-family: var(--ui-font-sans);
+    background-color: var(--ui-canvas-bg);
+    background-image: var(--ui-canvas-image);
+    background-size: var(--ui-canvas-size);
+    @apply text-slate-900 antialiased transition-colors duration-200;
   }
 
   .dark body {
-    @apply bg-slate-950 text-slate-100;
+    @apply text-slate-100;
   }
 }
 
 @layer components {
-  /* Scrollbar styling */
+  table td,
+  table th {
+    font-variant-numeric: tabular-nums;
+  }
+
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
@@ -130,7 +663,6 @@
     scrollbar-width: none;
   }
 
-  /* Excel-like input reset */
   input[type="number"]::-webkit-inner-spin-button,
   input[type="number"]::-webkit-outer-spin-button {
     -webkit-appearance: none;
@@ -138,16 +670,335 @@
   }
 
   .custom-scrollbar::-webkit-scrollbar {
-    width: 5px;
+    width: 6px;
+    height: 6px;
   }
   .custom-scrollbar::-webkit-scrollbar-track {
     background: transparent;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    @apply bg-slate-200 rounded-full;
+    @apply bg-slate-300/80 dark:bg-slate-700/80 rounded-full;
   }
   .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    @apply bg-slate-300;
+    @apply bg-slate-400 dark:bg-slate-600;
+  }
+}
+
+/* ============================================================================
+   UNLAYERED RUNTIME THEME SURFACE, TYPOGRAPHY & BUTTON PHYSICS LAYER
+   ============================================================================ */
+.theme-canvas {
+  background-color: var(--ui-canvas-bg);
+  background-image: var(--ui-canvas-image);
+  background-size: var(--ui-canvas-size);
+  font-family: var(--ui-font-sans);
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+.theme-sidebar {
+  background-color: var(--ui-sidebar-bg);
+  border-color: var(--ui-sidebar-border);
+  backdrop-filter: var(--ui-sidebar-blur);
+  -webkit-backdrop-filter: var(--ui-sidebar-blur);
+}
+
+.theme-header {
+  background-color: var(--ui-header-bg);
+  border-color: var(--ui-header-border);
+  backdrop-filter: var(--ui-header-blur);
+  -webkit-backdrop-filter: var(--ui-header-blur);
+}
+
+.theme-card {
+  background-color: var(--ui-card-bg);
+  border-color: var(--ui-card-border);
+  border-width: var(--ui-card-border-width);
+  box-shadow: var(--ui-card-shadow);
+  border-radius: var(--ui-card-radius);
+}
+
+.theme-popover {
+  background-color: #ffffff;
+  border-color: var(--ui-card-border);
+  border-width: 1px;
+  border-radius: var(--ui-card-radius);
+  box-shadow: 0 20px 44px -8px rgba(15, 23, 42, 0.22), 0 6px 16px -4px rgba(15, 23, 42, 0.12);
+}
+
+.dark .theme-popover {
+  background-color: #181d25;
+  border-color: var(--ui-card-border);
+  box-shadow: 0 24px 48px -8px rgba(0, 0, 0, 0.58), 0 8px 20px -4px rgba(0, 0, 0, 0.36);
+}
+
+.theme-surface-subtle {
+  background-color: var(--ui-surface-subtle);
+  border-color: var(--ui-card-border);
+}
+
+.theme-nav-item {
+  border-radius: var(--ui-nav-radius);
+  position: relative;
+}
+
+.theme-nav-item:not(.theme-nav-active):hover {
+  background-color: var(--ui-nav-hover-bg);
+}
+
+.theme-nav-active {
+  background-color: var(--ui-nav-active-bg);
+  color: var(--ui-nav-active-text);
+  box-shadow: var(--ui-nav-active-shadow);
+}
+
+.theme-site-accent-bar {
+  display: none;
+}
+
+:root[data-ui-theme='site'] .theme-site-accent-bar {
+  display: block;
+  height: 4px;
+  width: 100%;
+  flex-shrink: 0;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #eab308 0px,
+    #eab308 10px,
+    #18181b 10px,
+    #18181b 20px
+  );
+}
+
+.site-hazard-stripe {
+  height: 4px;
+  width: 100%;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #eab308 0px,
+    #eab308 10px,
+    #18181b 10px,
+    #18181b 20px
+  );
+}
+
+.theme-btn-primary {
+  background-color: var(--primary-900);
+  color: #ffffff;
+  border: 1px solid var(--ui-btn-border);
+  border-radius: var(--ui-btn-radius);
+  box-shadow: var(--ui-btn-shadow);
+  transition: opacity 150ms ease, transform 120ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.theme-btn-primary:hover {
+  opacity: 0.93;
+}
+
+.theme-btn-primary:active {
+  transform: translateY(var(--ui-btn-active-y));
+}
+
+.theme-control-btn {
+  background-color: var(--ui-card-bg);
+  border-color: var(--ui-card-border);
+  border-radius: var(--ui-btn-radius);
+}
+
+.theme-login-header {
+  background-color: var(--ui-login-header-bg);
+  color: var(--ui-login-header-text);
+}
+
+/* Display typography override for themed workspaces */
+:root[data-ui-theme='blueprint'] .theme-workspace h1,
+:root[data-ui-theme='blueprint'] .theme-workspace h2 {
+  font-family: var(--ui-font-display);
+  letter-spacing: -0.02em;
+}
+
+:root[data-ui-theme='concrete'] .theme-workspace h1,
+:root[data-ui-theme='concrete'] .theme-workspace h2,
+:root[data-ui-theme='concrete'] .theme-display-heading {
+  font-family: var(--ui-font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* Light Mode Surfaces on Workspace Pages for Non-Standard Themes */
+:root:not(.dark)[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .bg-white {
+  background-color: var(--ui-card-bg);
+}
+
+:root:not(.dark)[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .bg-slate-50,
+:root:not(.dark)[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .bg-slate-50\/50,
+:root:not(.dark)[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .bg-slate-50\/80 {
+  background-color: var(--ui-surface-subtle);
+}
+
+:root:not(.dark)[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .border-slate-200,
+:root:not(.dark)[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .border-slate-100 {
+  border-color: var(--ui-card-border);
+}
+
+/* Dark Mode Surfaces on Workspace Pages for Non-Standard Themes */
+:root.dark[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .dark\:bg-slate-900 {
+  background-color: var(--ui-card-bg);
+}
+
+:root.dark[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .dark\:bg-slate-950,
+:root.dark[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .dark\:bg-slate-800\/50,
+:root.dark[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .dark\:bg-slate-800\/40 {
+  background-color: var(--ui-surface-subtle);
+}
+
+:root.dark[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .dark\:border-slate-800,
+:root.dark[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .dark\:border-slate-700 {
+  border-color: var(--ui-card-border);
+}
+
+/* Theme-specific Card Radius, Border Thickness & Shadow across all inner pages */
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .rounded-2xl,
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace .rounded-3xl {
+  border-radius: var(--ui-card-radius);
+  box-shadow: var(--ui-card-shadow);
+}
+
+:root[data-ui-theme='concrete'] .theme-workspace .border.rounded-2xl,
+:root[data-ui-theme='concrete'] .theme-workspace .border.rounded-3xl,
+:root[data-ui-theme='site'] .theme-workspace .border.rounded-2xl,
+:root[data-ui-theme='site'] .theme-workspace .border.rounded-3xl {
+  border-width: 2px;
+}
+
+/* Translucent Glass Card Blur inside Desktop Workspaces (Эйр, Про, Флюент) */
+:root[data-ui-theme='macos-light'] .theme-workspace .rounded-2xl,
+:root[data-ui-theme='macos-dark'] .theme-workspace .rounded-2xl,
+:root[data-ui-theme='windows-fluent'] .theme-workspace .rounded-2xl {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Primary Buttons Across All Pages */
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace button.bg-primary-900,
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace a.bg-primary-900 {
+  border: 1px solid var(--ui-btn-border);
+  border-radius: var(--ui-btn-radius);
+  box-shadow: var(--ui-btn-shadow);
+  transition: transform 120ms ease, opacity 150ms ease, box-shadow 150ms ease;
+}
+
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace button.bg-primary-900:active,
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace a.bg-primary-900:active {
+  transform: translateY(var(--ui-btn-active-y));
+}
+
+/* Secondary Border Buttons Across All Pages */
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace button.border,
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace a.border {
+  border-radius: var(--ui-btn-radius);
+}
+
+/* Form Inputs Across All Pages */
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace input:not([type='checkbox']):not([type='radio']),
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace select,
+:root[data-ui-theme]:not([data-ui-theme='standard']) .theme-workspace textarea {
+  background-color: var(--ui-input-bg);
+  border-color: var(--ui-input-border);
+  border-radius: var(--ui-btn-radius);
+}
+
+/* Fluent bottom accent line on focused inputs */
+:root[data-ui-theme='windows-fluent'] .theme-workspace input:not([type='checkbox']):not([type='radio']):focus,
+:root[data-ui-theme='windows-fluent'] .theme-workspace select:focus,
+:root[data-ui-theme='windows-fluent'] .theme-workspace textarea:focus {
+  border-bottom-width: 2px;
+  border-bottom-color: var(--primary-600);
+}
+
+/* CAD Coordinate Drafting Grid (AutoCAD / Revit technical subtlety) */
+.blueprint-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.085) 1px, transparent 1px),
+    linear-gradient(to right, rgba(2, 132, 199, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(2, 132, 199, 0.05) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
+
+.dark .blueprint-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.11) 1px, transparent 1px),
+    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+}
+
+/* Preview card pattern classes */
+.preview-pattern-blueprint-light {
+  background-color: #edf1f6;
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.09) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+.preview-pattern-blueprint-dark {
+  background-color: #12161d;
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.14) 1px, transparent 1px);
+  background-size: 10px 10px;
+}
+
+.preview-pattern-concrete-light {
+  background-color: #d7dce2;
+  background-image: radial-gradient(rgba(30, 41, 59, 0.11) 1px, transparent 0);
+  background-size: 7px 7px;
+}
+
+.preview-pattern-concrete-dark {
+  background-color: #13171c;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 0);
+  background-size: 7px 7px;
+}
+
+.preview-pattern-site-light {
+  background-color: #e8ecf1;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(22, 25, 31, 0.05) 0px,
+    rgba(22, 25, 31, 0.05) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+}
+
+.preview-pattern-site-dark {
+  background-color: #111317;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.04) 0px,
+    rgba(255, 255, 255, 0.04) 1px,
+    transparent 1px,
+    transparent 7px
+  );
+}
+
+.preview-site-stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #eab308 0px,
+    #eab308 4px,
+    #18181b 4px,
+    #18181b 8px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }
 
@@ -157,20 +1008,20 @@
 }
 
 .custom-leaflet-popup-branding .leaflet-popup-content-wrapper {
-  background: #ffffff;
+  background: var(--ui-card-bg);
   color: #0f172a;
-  border-radius: 16px;
+  border-radius: var(--ui-card-radius);
   box-shadow: 0 12px 30px -4px rgba(0, 0, 0, 0.08), 0 4px 12px -2px rgba(0, 0, 0, 0.03);
-  border: 1px solid rgba(15, 23, 42, 0.06);
+  border: 1px solid var(--ui-card-border);
   padding: 0;
   animation: leafletPopupFadeIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   transform-origin: bottom center;
 }
 
 .dark .custom-leaflet-popup-branding .leaflet-popup-content-wrapper {
-  background: #0f172a; /* Slate 900 */
+  background: var(--ui-card-bg);
   color: #f8fafc;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--ui-card-border);
   box-shadow: 0 20px 32px -4px rgba(0, 0, 0, 0.35), 0 4px 16px -2px rgba(0, 0, 0, 0.2);
 }
 
@@ -179,11 +1030,10 @@
   width: auto !important;
 }
 
-/* Close button styling */
 .custom-leaflet-popup-branding .leaflet-popup-close-button {
   top: 6px !important;
   right: 6px !important;
-  color: #94a3b8 !important; /* Slate 400 */
+  color: #94a3b8 !important;
   font-size: 14px !important;
   font-weight: bold !important;
   padding: 2px !important;
@@ -206,21 +1056,20 @@
   color: #ffffff !important;
 }
 
-/* Tip / Arrow styling */
 .custom-leaflet-popup-branding .leaflet-popup-tip-container {
   animation: leafletPopupFadeIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
   transform-origin: top center;
 }
 
 .custom-leaflet-popup-branding .leaflet-popup-tip {
-  background: #ffffff;
-  border: 1px solid rgba(15, 23, 42, 0.06);
+  background: var(--ui-card-bg);
+  border: 1px solid var(--ui-card-border);
   box-shadow: none;
 }
 
 .dark .custom-leaflet-popup-branding .leaflet-popup-tip {
-  background: #0f172a;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--ui-card-bg);
+  border: 1px solid var(--ui-card-border);
   box-shadow: none;
 }
 

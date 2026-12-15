@@ -37,14 +37,15 @@ COPY package*.json ./
 # Устанавливаем только production-зависимости (без devDependencies)
 RUN npm ci --omit=dev
 
-# Копируем скомпилированные артефакты из этапа сборки
+# Копируем только скомпилированные артефакты и публичную конфигурацию Firebase.
+# Приватные секреты (.env, сервисные ключи) должны передаваться исключительно через переменные окружения среды запуска.
 COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/firebase-applet-config.json ./firebase-applet-config.json
 
-# Безопасно копируем конфигурации, переменные окружения и файлы сервисных аккаунтов.
-# Использование масок и перечисление вместе с гарантированно существующим файлом предотвращает ошибку сборки, если опциональные файлы (.env, json) отсутствуют.
-COPY --from=builder /app/firebase-applet-config.json /app/.en[v] /app/*service-account*.jso[n] /app/*service_account*.jso[n] /app/service-account*.jso[n] ./
+RUN chown -R node:node /app
+USER node
 
-# Открываем порт, на котором слушает наше приложение
+# Открываем порт, на котором слушает приложение
 EXPOSE 3000
 
 # Запуск приложения с помощью скрипта, указанного в package.json

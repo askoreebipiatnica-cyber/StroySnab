@@ -32,13 +32,21 @@ export default function Suppliers() {
     fetchSuppliers();
   }, [profile, selectedCompanyId]);
 
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const handleDeleteSupplier = async (supplier: any) => {
+    if (!supplier) return;
+    setIsDeleting(true);
     try {
       await deleteDoc(doc(db, 'suppliers', supplier.id));
       toast.success(`Поставщик "${supplier.name}" успешно удален.`);
+      setDeleteModalOpen(false);
+      setSupplierToDelete(null);
       fetchSuppliers();
     } catch (err: any) {
       toast.error('Ошибка удаления поставщика: ' + err.message);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -187,7 +195,8 @@ export default function Suppliers() {
               <button 
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleDeleteSupplier(s);
+                  setSupplierToDelete(s);
+                  setDeleteModalOpen(true);
                 }} 
                 className="absolute top-3 right-3 p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 bg-slate-50 hover:bg-red-50 dark:bg-slate-850 dark:hover:bg-red-950/25 border border-slate-100 dark:border-slate-755 rounded-lg transition-all cursor-pointer shadow-sm"
                 title="Удалить поставщика"
@@ -198,6 +207,18 @@ export default function Suppliers() {
           </div>
         ))}
       </div>
+
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={() => {
+          setDeleteModalOpen(false);
+          setSupplierToDelete(null);
+        }}
+        onConfirm={() => handleDeleteSupplier(supplierToDelete)}
+        title="Удаление поставщика"
+        entityName={supplierToDelete?.name || ''}
+        entityTypeLabel="поставщика"
+      />
     </div>
   );
 }

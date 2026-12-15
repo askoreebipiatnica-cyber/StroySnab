@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'react-hot-toast';
+import { getAuthHeaders } from '../lib/utils';
 
 export default function Dashboard() {
   const { profile, selectedCompanyId } = useAuth();
@@ -65,11 +66,17 @@ export default function Dashboard() {
 
   // Fetch Open-Meteo current weather based on coordinates via server proxy
   useEffect(() => {
+    if (!profile) return;
     let active = true;
     const fetchWeather = async () => {
       setWeatherLoading(true);
       try {
-        const res = await fetch(`/api/weather?latitude=${activeWeatherLoc.lat}&longitude=${activeWeatherLoc.lon}`);
+        const headers = await getAuthHeaders();
+        const res = await fetch(
+          `/api/weather?latitude=${encodeURIComponent(String(activeWeatherLoc.lat))}&longitude=${encodeURIComponent(String(activeWeatherLoc.lon))}`,
+          { headers }
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (active && data && data.current_weather) {
           setWeather({
@@ -81,7 +88,6 @@ export default function Dashboard() {
         }
       } catch (e) {
         console.warn("Failed to fetch weather via proxy, using local fallback:", e);
-        // Fallback approximate weather just in case
         if (active) {
           setWeather({
             temp: 18,
@@ -96,15 +102,18 @@ export default function Dashboard() {
     };
     fetchWeather();
     return () => { active = false; };
-  }, [activeWeatherLoc.lat, activeWeatherLoc.lon]);
+  }, [activeWeatherLoc.lat, activeWeatherLoc.lon, profile]);
 
   // Fetch CBR rates via server proxy
   useEffect(() => {
+    if (!profile) return;
     let active = true;
     const fetchRates = async () => {
       setRatesLoading(true);
       try {
-        const res = await fetch('/api/rates');
+        const headers = await getAuthHeaders();
+        const res = await fetch('/api/rates', { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (active && data && data.Valute) {
           const usdVal = data.Valute.USD.Value;
@@ -120,7 +129,6 @@ export default function Dashboard() {
         }
       } catch (e) {
         console.warn("Failed to fetch CBR rates via proxy, using local fallback:", e);
-        // Robust CORS/network offline fallback
         if (active) {
           setRates({
             usd: { value: 92.45, diff: 0.15 },
@@ -134,7 +142,7 @@ export default function Dashboard() {
     };
     fetchRates();
     return () => { active = false; };
-  }, []);
+  }, [profile]);
 
   const getWeatherIconAndText = (code: number) => {
     if (code === 0) return { text: 'Ясно', icon: Sun, color: 'text-amber-500 bg-amber-50 dark:bg-amber-950/20' };

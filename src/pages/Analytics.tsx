@@ -22,7 +22,7 @@ import {
   Info,
   HardDrive
 } from 'lucide-react';
-import { formatDate, cn } from '../lib/utils';
+import { formatDate, cn, isSafeAttachmentUrl, sanitizeSpreadsheetCell } from '../lib/utils';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
@@ -58,21 +58,14 @@ export default function Analytics() {
       const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
       const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       try {
-        // 1. Fetch completed (delivered) requests
+        // 1. Fetch completed (delivered) requests without composite index dependency
         const q = isSuperWithAll
-          ? query(
-              collection(db, 'requests'),
-              where('status', '==', 'delivered'),
-              orderBy('deliveredAt', 'desc')
-            )
-          : query(
-              collection(db, 'requests'),
-              where('companyId', '==', targetCompId),
-              where('status', '==', 'delivered'),
-              orderBy('deliveredAt', 'desc')
-            );
+          ? query(collection(db, 'requests'))
+          : query(collection(db, 'requests'), where('companyId', '==', targetCompId));
         const snap = await getDocs(q);
-        let requests = snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[];
+        let requests = (snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[])
+          .filter(r => r.status === 'delivered')
+          .sort((a, b) => String(b.deliveredAt || '').localeCompare(String(a.deliveredAt || '')));
         if (profile.role === 'employee') {
           const allowedIds = profile.assignedProjectIds || [];
           requests = requests.filter(r => allowedIds.includes(r.projectId || ''));
@@ -87,10 +80,13 @@ export default function Analytics() {
         const upds: any[] = [];
         updSnaps.forEach((snap, index) => {
           snap.docs.forEach(doc => {
+            const docData = doc.data();
             upds.push({ 
               id: doc.id, 
-              ...doc.data(), 
+              ...docData,
+              fileUrl: docData.fileUrl || docData.url || '',
               requestId: requests[index].id,
+              projectId: requests[index].projectId || '',
               requestNumber: requests[index].number,
               requestTitle: requests[index].title,
               projectName: requests[index].projectName,
@@ -132,15 +128,15 @@ export default function Analytics() {
 
   const handleExportUpdArchive = () => {
     const ws = XLSX.utils.json_to_sheet(allUpds.map(u => ({
-      '№ Заявки': u.requestNumber || '',
-      'Название': u.requestTitle || 'Без названия',
-      'Проект': u.projectName || '',
-      'Шифр бюджета': u.budgetCode || '',
-      'Кто создал': u.authorName || '',
-      'Название файла': u.name,
-      'Дата завершения': formatDate(u.deliveredAt),
+      '№ Заявки': sanitizeSpreadsheetCell(u.requestNumber || ''),
+      'Название': sanitizeSpreadsheetCell(u.requestTitle || 'Без названия'),
+      'Проект': sanitizeSpreadsheetCell(u.projectName || ''),
+      'Шифр бюджета': sanitizeSpreadsheetCell(u.budgetCode || ''),
+      'Кто создал': sanitizeSpreadsheetCell(u.authorName || ''),
+      'Название файла': sanitizeSpreadsheetCell(u.name || ''),
+      'Дата завершения': sanitizeSpreadsheetCell(formatDate(u.deliveredAt)),
       'Размер (байт)': u.size || 0,
-      'Ссылка': u.fileUrl || ''
+      'Ссылка': sanitizeSpreadsheetCell(isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : '')
     })));
 
     // Auto-fit widths programmatically with padding
@@ -157,7 +153,7 @@ export default function Analytics() {
           'Название файла': u.name || '',
           'Дата завершения': formatDate(u.deliveredAt) || '',
           'Размер (байт)': u.size ? String(u.size) : '0',
-          'Ссылка': u.fileUrl || ''
+          'Ссылка': isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : ''
         };
         const val = row[col as keyof typeof row];
         if (val) {
@@ -188,11 +184,11 @@ export default function Analytics() {
     const sheetData = completedRequests.map(r => {
       const hasUpd = allUpds.some(u => u.requestId === r.id);
       return {
-        '№ Заявки': r.number || '',
-        'Дата окончания': formatDate(r.deliveredAt),
-        'Шифр бюджета': r.budgetCode || '',
-        'Название': r.title || 'Без названия',
-        'Кто создал': r.authorName || '',
+        '№ Заявки': sanitizeSpreadsheetCell(r.number || ''),
+        'Дата окончания': sanitizeSpreadsheetCell(formatDate(r.deliveredAt)),
+        'Шифр бюджета': sanitizeSpreadsheetCell(r.budgetCode || ''),
+        'Название': sanitizeSpreadsheetCell(r.title || 'Без названия'),
+        'Кто создал': sanitizeSpreadsheetCell(r.authorName || ''),
         'Наличие УПД': hasUpd ? 'Да' : 'Нет'
       };
     });
@@ -244,14 +240,14 @@ export default function Analytics() {
     }
 
     const sheetData = filtered.map(r => ({
-      'Номер': r.number || '',
-      'Название': r.title || 'Без названия',
-      'Проект': r.projectName || '',
-      'Шифр (Код)': r.budgetCode || '',
-      'Дата поставки': formatDate(r.deliveredAt),
-      'Автор': r.authorName || '',
+      'Номер': sanitizeSpreadsheetCell(r.number || ''),
+      'Название': sanitizeSpreadsheetCell(r.title || 'Без названия'),
+      'Проект': sanitizeSpreadsheetCell(r.projectName || ''),
+      'Шифр (Код)': sanitizeSpreadsheetCell(r.budgetCode || ''),
+      'Дата поставки': sanitizeSpreadsheetCell(formatDate(r.deliveredAt)),
+      'Автор': sanitizeSpreadsheetCell(r.authorName || ''),
       'Тип доставки': r.deliveryType === 'full' ? 'Полная' : 'Частичная',
-      'Принял': r.deliveredBy || ''
+      'Принял': sanitizeSpreadsheetCell(r.deliveredBy || '')
     }));
 
     const ws = XLSX.utils.json_to_sheet(sheetData);
@@ -303,15 +299,15 @@ export default function Analytics() {
     }
 
     const ws = XLSX.utils.json_to_sheet(filtered.map(u => ({
-      '№ Заявки': u.requestNumber || '',
-      'Название': u.requestTitle || 'Без названия',
-      'Проект': u.projectName || '',
-      'Шифр бюджета': u.budgetCode || '',
-      'Кто создал': u.authorName || '',
-      'Название файла': u.name,
-      'Дата завершения': formatDate(u.deliveredAt),
+      '№ Заявки': sanitizeSpreadsheetCell(u.requestNumber || ''),
+      'Название': sanitizeSpreadsheetCell(u.requestTitle || 'Без названия'),
+      'Проект': sanitizeSpreadsheetCell(u.projectName || ''),
+      'Шифр бюджета': sanitizeSpreadsheetCell(u.budgetCode || ''),
+      'Кто создал': sanitizeSpreadsheetCell(u.authorName || ''),
+      'Название файла': sanitizeSpreadsheetCell(u.name || ''),
+      'Дата завершения': sanitizeSpreadsheetCell(formatDate(u.deliveredAt)),
       'Размер (байт)': u.size || 0,
-      'Ссылка': u.fileUrl || ''
+      'Ссылка': sanitizeSpreadsheetCell(isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : '')
     })));
 
     // Auto-fit widths programmatically with padding
@@ -328,7 +324,7 @@ export default function Analytics() {
           'Название файла': u.name || '',
           'Дата завершения': formatDate(u.deliveredAt) || '',
           'Размер (байт)': u.size ? String(u.size) : '0',
-          'Ссылка': u.fileUrl || ''
+          'Ссылка': isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : ''
         };
         const val = row[col as keyof typeof row];
         if (val) {
@@ -351,25 +347,23 @@ export default function Analytics() {
   };
 
   const handleDownloadFilteredUpdFiles = () => {
-    const filtered = getFilteredUpdsForExport();
+    const filtered = getFilteredUpdsForExport().filter(u => isSafeAttachmentUrl(u.fileUrl || u.url));
     if (filtered.length === 0) {
-      toast.error('Нет файлов УПД для скачивания по выбранным фильтрам');
+      toast.error('Нет безопасных файлов УПД для скачивания по выбранным фильтрам');
       return;
     }
 
-    if (!confirm(`Скачать все оригинальные файлы (${filtered.length} шт.) по выбранным фильтрам? Файлы начнут загружаться пакетно.`)) {
-      return;
-    }
-
-    toast.success(`Загрузка ${filtered.length} файлов...`, { duration: 4000 });
+    toast.success(`Начата загрузка файлов (${filtered.length} шт.)...`, { duration: 4000 });
 
     filtered.forEach((upd, idx) => {
-      if (!upd.fileUrl) return;
+      const safeHref = upd.fileUrl || upd.url;
+      if (!isSafeAttachmentUrl(safeHref)) return;
       setTimeout(() => {
         const link = document.createElement('a');
-        link.href = upd.fileUrl;
+        link.href = safeHref;
         link.download = upd.name || `upd_file_${idx}`;
         link.target = '_blank';
+        link.rel = 'noopener noreferrer';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -543,15 +537,17 @@ export default function Analytics() {
                           </p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          <a 
-                            href={upd.fileUrl} 
-                            target="_blank" 
-                            rel="noreferrer"
-                            className="w-7 h-7 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-600 transition-all"
-                            title="Просмотреть"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </a>
+                          {isSafeAttachmentUrl(upd.fileUrl || upd.url) && (
+                            <a 
+                              href={upd.fileUrl || upd.url} 
+                              target="_blank" 
+                              rel="noopener noreferrer"
+                              className="w-7 h-7 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-600 transition-all"
+                              title="Просмотреть"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </a>
+                          )}
                           {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
                             <button 
                               onClick={() => handleDeleteUpd(upd)}
@@ -569,13 +565,18 @@ export default function Analytics() {
                           <p className="text-[10px] font-bold text-slate-800 dark:text-slate-300 truncate">{upd.name}</p>
                           <p className="text-[9px] text-slate-400 font-mono">{formatSize(upd.size)} • {formatDate(upd.deliveredAt)}</p>
                         </div>
-                        <a 
-                          href={upd.fileUrl} 
-                          download={upd.name}
-                          className="px-2.5 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-md text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase hover:bg-emerald-600 hover:text-white transition-all flex items-center gap-1.5"
-                        >
-                          <Download className="w-2.5 h-2.5" /> Скачать
-                        </a>
+                        {isSafeAttachmentUrl(upd.fileUrl || upd.url) ? (
+                          <a 
+                            href={upd.fileUrl || upd.url} 
+                            download={upd.name}
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-md text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase hover:bg-emerald-600 hover:text-white transition-all flex items-center gap-1.5"
+                          >
+                            <Download className="w-2.5 h-2.5" /> Скачать
+                          </a>
+                        ) : (
+                          <span className="text-[9px] font-bold text-slate-400 uppercase px-2">Нет файла</span>
+                        )}
                       </div>
                     </div>
                   ))

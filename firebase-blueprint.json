@@ -5,33 +5,60 @@
       "description": "Строительная компания (тенант)",
       "type": "object",
       "properties": {
-        "name": { "type": "string", "description": "Название компании" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Название компании" },
+        "ownerId": { "type": "string", "maxLength": 128, "description": "UID создателя компании" },
+        "settings": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["name"]
     },
     "User": {
       "title": "Пользователь",
-      "description": "Сотрудник компании",
+      "description": "Сотрудник компании (без хранения открытых паролей)",
       "type": "object",
       "properties": {
-        "email": { "type": "string" },
-        "fullName": { "type": "string" },
-        "role": { "type": "string", "enum": ["admin", "foreman", "procurement", "manager"] },
-        "companyId": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 254 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["employee", "admin", "super_admin"] },
+        "isApprover": { "type": "boolean" },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "customId": { "type": "string", "maxLength": 32 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "personalEmail": { "type": "string", "maxLength": 254 },
+        "position": { "type": "string", "maxLength": 150 },
+        "assignedProjectIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["email", "fullName", "role", "companyId"]
+    },
+    "PublicIdMap": {
+      "title": "Сопоставление ID входа",
+      "description": "Привязка короткого числового ID к Email для формы входа",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 254 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["email"]
     },
     "Project": {
       "title": "Проект",
       "description": "Строительный объект",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "address": { "type": "string" },
-        "companyId": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 500 },
+        "baseCode": { "type": "string", "maxLength": 50 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "projectManagerId": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["name", "companyId"]
     },
@@ -40,10 +67,11 @@
       "description": "Раздел бюджета (АР, ЭОМ и т.д.)",
       "type": "object",
       "properties": {
-        "code": { "type": "string" },
-        "name": { "type": "string" },
-        "projectId": { "type": "string" },
-        "companyId": { "type": "string" }
+        "code": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "name": { "type": "string", "maxLength": 250 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["code", "projectId", "companyId"]
     },
@@ -52,10 +80,13 @@
       "description": "Поставщик материалов",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "contacts": { "type": "string" },
-        "inn": { "type": "string" },
-        "companyId": { "type": "string" }
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "contacts": { "type": "string", "maxLength": 200 },
+        "inn": { "type": "string", "maxLength": 32 },
+        "managerName": { "type": "string", "maxLength": 200 },
+        "managerPhone": { "type": "string", "maxLength": 40 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["name", "companyId"]
     },
@@ -64,12 +95,12 @@
       "description": "Собственная дочерняя или смежная организация",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "activityType": { "type": "string" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "activityType": { "type": "string", "maxLength": 200 },
         "projectRoles": { "type": "array" },
         "requisites": { "type": "object" },
-        "companyId": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["name", "companyId"]
     },
@@ -78,99 +109,106 @@
       "description": "Внешняя подрядная организация",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
         "projectIds": { "type": "array" },
-        "contacts": { "type": "string" },
+        "budgetCodeIds": { "type": "array" },
+        "contacts": { "type": "string", "maxLength": 300 },
         "employees": { "type": "array" },
-        "companyId": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
-      "required": ["name", "projectIds", "companyId"]
+      "required": ["name", "companyId"]
     },
     "Request": {
       "title": "Заявка",
       "description": "Заявка на поставку материалов",
       "type": "object",
       "properties": {
-        "number": { "type": "string" },
-        "date": { "type": "string", "format": "date-time" },
-        "authorId": { "type": "string" },
-        "authorName": { "type": "string" },
-        "projectId": { "type": "string" },
-        "projectName": { "type": "string" },
-        "budgetCodeId": { "type": "string" },
-        "budgetCode": { "type": "string" },
+        "number": { "type": "string", "maxLength": 64 },
+        "date": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 300 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 200 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "projectName": { "type": "string", "maxLength": 200 },
+        "budgetCodeId": { "type": "string", "maxLength": 128 },
+        "budgetCode": { "type": "string", "maxLength": 64 },
         "status": { "type": "string", "enum": ["draft", "pending", "approved", "working", "ordered", "delivered", "rejected"] },
-        "deliveryDate": { "type": "string", "format": "date" },
-        "comment": { "type": "string" },
-        "totalSum": { "type": "number" },
-        "companyId": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "pmApproved": { "type": "boolean" },
+        "pmApproverName": { "type": "string", "maxLength": 200 },
+        "adminApproved": { "type": "boolean" },
+        "adminApproverName": { "type": "string", "maxLength": 200 },
+        "deliveryDate": { "type": "string", "format": "date", "maxLength": 32 },
+        "comment": { "type": "string", "maxLength": 4000 },
+        "supplierNames": { "type": "array" },
+        "suppliersSummary": { "type": "string", "maxLength": 2000 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
-      "required": ["number", "authorId", "projectId", "budgetCodeId", "status", "companyId"]
+      "required": ["number", "authorId", "projectId", "status", "companyId"]
     },
     "RequestItem": {
       "title": "Позиция заявки",
       "description": "Отдельный материал в заявке",
       "type": "object",
       "properties": {
-        "requestId": { "type": "string" },
         "index": { "type": "number" },
-        "materialName": { "type": "string" },
-        "unit": { "type": "string" },
+        "materialName": { "type": "string", "maxLength": 500 },
+        "unit": { "type": "string", "maxLength": 50 },
         "quantity": { "type": "number" },
-        "price": { "type": "number" },
-        "sum": { "type": "number" },
-        "supplierName": { "type": "string" },
-        "article": { "type": "string" },
-        "note": { "type": "string" },
-        "companyId": { "type": "string" }
+        "actualDeliveredQuantity": { "type": "number" },
+        "isDelivered": { "type": "boolean" },
+        "supplierName": { "type": "string", "maxLength": 200 },
+        "article": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "companyId": { "type": "string", "maxLength": 128 }
       },
-      "required": ["requestId", "materialName", "companyId"]
+      "required": ["materialName"]
     },
     "Attachment": {
       "title": "Вложение",
       "description": "Файл, прикрепленный к заявке",
       "type": "object",
       "properties": {
-        "requestId": { "type": "string" },
-        "name": { "type": "string" },
-        "url": { "type": "string" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "url": { "type": "string", "maxLength": 1000000 },
+        "fileUrl": { "type": "string", "maxLength": 1000000 },
         "size": { "type": "number" },
-        "type": { "type": "string" },
-        "uploadedBy": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "type": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 40 },
+        "uploadedBy": { "type": "string", "maxLength": 200 },
+        "uploadedById": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
-      "required": ["requestId", "name", "url"]
+      "required": ["name"]
     },
     "AuditLog": {
       "title": "Лог изменений",
-      "description": "История действий с заявкой",
+      "description": "Неизменяемая история действий с заявкой",
       "type": "object",
       "properties": {
-        "requestId": { "type": "string" },
-        "userId": { "type": "string" },
-        "userName": { "type": "string" },
-        "action": { "type": "string" },
-        "details": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 100 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
-      "required": ["requestId", "userId", "action"]
+      "required": ["userId", "action"]
     },
     "Notification": {
       "title": "Уведомление",
       "description": "Системное уведомление для пользователя",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "title": { "type": "string" },
-        "message": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 250 },
+        "message": { "type": "string", "maxLength": 1000 },
         "type": { "type": "string", "enum": ["status_change", "approval_required", "info"] },
-        "link": { "type": "string" },
+        "link": { "type": "string", "maxLength": 500 },
         "read": { "type": "boolean" },
-        "companyId": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
       },
       "required": ["userId", "title", "message", "type", "read", "companyId"]
     }
@@ -178,6 +216,7 @@
   "firestore": {
     "/companies/{companyId}": { "schema": "Company", "description": "Данные компании" },
     "/users/{userId}": { "schema": "User", "description": "Профили пользователей" },
+    "/public_id_map/{id}": { "schema": "PublicIdMap", "description": "Сопоставление короткого ID и Email для входа" },
     "/projects/{projectId}": { "schema": "Project", "description": "Проекты объектов" },
     "/budget_codes/{codeId}": { "schema": "BudgetCode", "description": "Шифры разделов бюджета" },
     "/suppliers/{supplierId}": { "schema": "Supplier", "description": "Справочник поставщиков" },
@@ -185,6 +224,8 @@
     "/contractors/{id}": { "schema": "Contractor", "description": "Справочник подрядчиков" },
     "/requests/{requestId}": { "schema": "Request", "description": "Заявки" },
     "/requests/{requestId}/items/{itemId}": { "schema": "RequestItem", "description": "Позиции в заявке" },
+    "/requests/{requestId}/attachments/{attachmentId}": { "schema": "Attachment", "description": "Вложения к заявке" },
+    "/requests/{requestId}/logs/{logId}": { "schema": "AuditLog", "description": "Неизменяемый аудит-лог заявки" },
     "/notifications/{notificationId}": { "schema": "Notification", "description": "Уведомления пользователей" }
   }
 }

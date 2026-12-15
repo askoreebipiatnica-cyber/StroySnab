@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MapPin, RefreshCw, Layers, Compass, ExternalLink } from 'lucide-react';
+import { escapeHtml } from '../lib/utils';
 
 interface ProjectMapProps {
   projects: any[];
@@ -61,7 +62,12 @@ export default function ProjectMap({ projects, selectedProjectId: parentSelected
       if (missing.length === 0) return;
 
       const cacheKey = 'stroy_resolved_coords_cache';
-      const cache = JSON.parse(localStorage.getItem(cacheKey) || '{}');
+      let cache: Record<string, { lat: number; lng: number }> = {};
+      try {
+        cache = JSON.parse(localStorage.getItem(cacheKey) || '{}') || {};
+      } catch {
+        cache = {};
+      }
 
       // First, immediately load any cached coordinates
       let hasUpdates = false;
@@ -229,12 +235,14 @@ export default function ProjectMap({ projects, selectedProjectId: parentSelected
         const pLat = proj.lat!;
         const pLng = proj.lng!;
 
+        const safeName = escapeHtml(proj.name);
+        const safeAddress = escapeHtml(proj.address || 'Адрес не указан');
         const balloonContent = `
           <div style="font-family: system-ui, -apple-system, sans-serif; color: #0f172a; padding: 6px; min-width: 190px; max-width: 250px;">
             <h4 style="margin: 0 0 2px 0; font-size: 9px; font-weight: 900; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.05em;">Строительный объект</h4>
-            <h3 style="margin: 0 0 6px 0; font-size: 13px; font-weight: 850; color: #0f172a; line-height: 1.3;">${proj.name}</h3>
+            <h3 style="margin: 0 0 6px 0; font-size: 13px; font-weight: 850; color: #0f172a; line-height: 1.3;">${safeName}</h3>
             <div style="margin: 0 0 8px 0; font-size: 11px; color: #475569; background: #f8fafc; padding: 6px; border-radius: 6px; border: 1px solid #e2e8f0; line-height: 1.4;">
-              ${proj.address || 'Адрес не указан'}
+              ${safeAddress}
             </div>
             <div style="font-size: 9px; color: #cbd5e1; font-family: monospace; display: flex; gap: 6px;">
               <span>Шир: ${pLat.toFixed(5)}</span>
@@ -246,7 +254,7 @@ export default function ProjectMap({ projects, selectedProjectId: parentSelected
 
         const placemark = new ymaps.Placemark([pLat, pLng], {
           balloonContent: balloonContent,
-          hintContent: proj.name
+          hintContent: safeName
         }, {
           preset: 'islands#violetCircleDotIcon',
           iconColor: '#7c3aed' // Indigo / Violet Premium brand styling

@@ -1,97 +1,118 @@
-# 📋 Система управления снабжением «СтройСнаб»
+# 🏗️ Snab-Expert (StroySnab) — v2.0.0
 
-**«СтройСнаб»** — это современная корпоративная полнофункциональная веб-платформа для автоматизации процессов снабжения, контроля бюджетов и координации поставок на строительных объектах. Система разработана с учетом потребностей строительных компаний, объектов застройки, прорабов, проектных менеджеров и руководителей департаментов снабжения.
+**Construction Procurement, Site Supply & Budget Control Platform**  
+*Bilingual (English / Russian) • Multi-Tenant RBAC • Offline-First PWA • 7 Structural UI Workspaces*
 
-В основе платформы лежит событийно-ориентированная архитектура на базе облачной NoSQL базы данных **Firebase Firestore**, системы авторизации **Firebase Authentication** и надежного полнофункционального бэкенда на **Express + Node.js**.
-
----
-
-## 🔒 1. Безопасность и архитектурные особенности
-
-### Изоляция данных на уровне организаций (Multi-company Isolation)
-* **Абсолютная конфиденциальность:** Система поддерживает мультитенантность. Данные каждой компании (заявки, контрагенты, списки сотрудников, проекты и транзакции) изолированы на уровне правил безопасности СУБД.
-* **Защита от утечек:** Сотрудники сторонних организаций или подрядчики никогда не смогут получить перекрестный доступ к коммерческой тайне других компаний. Специфический индификатор `companyId` жестко проверяется при каждой транзакции на стороне сервера.
-
-### Гибкая ролевая модель доступа (RBAC)
-Доступ ко всем функциональным модулям разграничен на основе подтвержденных ролей пользователей:
-* **Супер-Администратор (`super_admin`):** Обладает неограниченным глобальным доступом. Создает, редактирует и удаляет компании, настраивает общие базы данных, распределяет ресурсы и контролирует глобальные диагностические логи.
-* **Администратор компании (`admin`):** Управляет своим организационным контуром, утверждает или отклоняет заявки от прорабов финансово-материального характера, настраивает проекты своей компании, добавляет и редактирует учетные записи сотрудников.
-* **Проектный менеджер (`pm` / `project_manager`):** Контролирует закрепленный пул строительных объектов, утверждает заявки первого уровня на материалы и оборудование, проверяя их на соответствие целевому назначению.
-* **Сотрудник / Прораб (`employee`):** Создает запросы на закупку требуемых ТМЦ, отслеживает статусы согласования своих заявок, взаимодействует со снабжением directly и получает оперативные уведомления о ходе выполнения поставок.
-
-### Полное неизменяемое логирование процессов (Audit Trail)
-* Любое изменение статусов, состава материалов, цен, добавление вложений или комментариев к заявкам мгновенно логируется.
-* Лог содержит: точное время события (в формате ISO), уникальный идентификатор и полное имя ответственного лица (автора операции), описание произведенного действия, старые и новые значения измененных реквизитов.
-* Журнал изменений защищен от ручного редактирования или удаления, обеспечивая абсолютную прозрачность процедур закупок для инвесторов и руководства.
-
-### Оффлайн-режим и локальная синхронизация данных (Offline-first)
-* Приложение безупречно функционирует в условиях нестабильной связи на строительных площадках или в тоннелях благодаря интеграции локального хранилища `IndexedDB` / `localStorage` и оффлайн-режиму Firestore.
-* Заявки, созданные в условиях отсутствия интернета, сохраняются в безопасный буфер. 
-* При восстановлении сетевого соединения система осуществляет интеллектуальное фоновое слияние данных без потери работоспособности или блокировки интерфейса.
+> **Русское краткое описание:** **«Снаб-Эксперт» (`v2.0.0`)** — корпоративная веб-система управления снабжением строительных объектов с многоэтапным согласованием заявок, изоляцией данных по компаниям, офлайн-режимом (PWA), экспортом в Excel/PDF, 7 полноценными структурными темами интерфейса и мгновенным переключением языка **EN / RU**.
 
 ---
 
-## 🛠️ 2. Основные функциональные модули
+## ✨ What's New in v2.0.0
 
-### 📊 Интерактивный дашборд (Dashboard)
-Центральный пульт управления для быстрой оценки ситуации на объектах:
-* **Ключевые KPI-метрики:** Наглядные карточки с общим бюджетом, расходами, количеством текущих активных заявок на согласовании, закупках или в доставке.
-* **Географическая карта строительных площадок:** Интерактивное картографическое окно на базе геокоординат, где отображаются все активные площадки компании. Клик по маркеру объекта выводит текущие метеоданные, прогноз погоды прямо на стройке и связанные с этим объектом материалы.
-* **Аналитические графики:** Временные срезы расходов по категориям и динамика поставок.
-
-### 📝 Управление и согласование заявок (Requests System)
-Гибкий цифровой реестр для оформления снабженческих процедур:
-* **Многоэтапное согласование:**
-  1. `pending` (Ожидает рассмотрения менеджером проекта)
-  2. `pm_approved` (Одобрено ПМ строительного объекта)
-  3. `admin_approved` (Финально согласовано руководством компании)
-  4. `working` / `delivered` (Передано в работу отделу снабжения или успешно доставлено на стройплощадку)
-  5. `rejected` (Отклонено с обязательным указанием обоснованной причины отказа)
-* **Табличные ТМЦ-формы:** Позиционное добавление материалов (название, количество, единица измерения, базовая цена). Система автоматически рассчитывает общие суммы и НДС.
-* **Прикрепление документов:** Возможность безопасной загрузки счетов, УПД, договоров, фотографий накладных или дефектных ведомостей.
-* **Контроль закупки:** Назначение ответственных курьеров/экспедиторов и контроль трекинга товаров.
-
-### 🏗️ Управление проектами и бюджетами (Projects & Budgets)
-* Ведение детального каталога строительных объектов с указанием точных адресов, геоданных, ответственных руководителей и сроков реализации.
-* Мониторинг освоения выделенного бюджета в реальном времени. Автоматические предупреждения системы при попытке превысить допустимый лимит закладываемых проектных затрат.
-* Рубрикатор статей расходов и шифров бюджетов (материалы, СМР, ФОТ, аренда спецтехники, непредвиденные издержки).
-
-### 🤝 Базы данных подрядчиков и поставщиков (Suppliers & Companies)
-* Централизованная база данных всех партнеров компании, включая ИНН/КПП, банковские реквизиты, контактные лица, номера телефонов, Email.
-* Категоризация контрагентов по видам поставляемой продукции (арматура, бетон, электрика, отделочные материалы).
-* Система рейтингов надежности поставщиков, оценка истории сотрудничества и цен.
-
-### 👥 Администрирование пользователей и изолированный вход
-* Добавление сотрудников с гибкой привязкой к разрешенным строительным проектам. Права прорабов ограничиваются только теми площадками, на которые у них есть персональный допуск.
-* **Уникальный механизм беспарольного доступа:** Возможность генерации защищенных ссылок быстрого входа для субподрядчиков и линейного персонала. По ссылке пользователь мгновенно авторизуется с предустановленными правами без необходимости запоминания сложных учетных данных.
+- **Full English & Russian Localization (`EN` / `RU`)**: Instant, lossless language switching available right in the top bar / taskbar across every workspace theme and in **Settings**, defaulting to English with full Russian support.
+- **7 Structural UI Themes (All with Light & Dark Mode)**: Not just color swaps — each theme transforms the layout geometry, navigation chrome, typography, textures, wallpapers, buttons, and cards:
+  1. **Standard** — Classic left-sidebar corporate layout with 6 customizable accent palettes (*Slate, Blue, Green, Rose, Amber, Violet*).
+  2. **CAD** — Professional dark-graphite AutoCAD / Revit-inspired engineering shell with coordinate grid, top command bar, left tool rail, and view tabs.
+  3. **Monolith** — Brutalist cool architectural gray concrete workspace with a compact vertical steel navigation rail and sharp industrial typography.
+  4. **Site** — Field-ops industrial console with safety striping, bold high-contrast status panels, and durable rugged controls.
+  5. **Air** — Translucent glass desktop shell featuring a top menu bar, live clock, and bottom floating dock over serene daylight wallpapers.
+  6. **Pro** — Deep atmospheric dark-glass desktop workspace with top bar, dock, and studio-grade contrast.
+  7. **Fluent** — Modern floating glass workspace with a bottom taskbar, quick launcher, and 3D sapphire/turquoise glass wave backdrop.
+- **Comprehensive Security Audit & Hardening**:
+  - Strict multi-tenant Firestore security rules (`companyId` enforcement across all collections).
+  - One-time generated credentials shown strictly once in UI and never persisted to Firestore.
+  - Zero-IAM backend token verification and hardened Express API endpoints.
+  - Formula-injection sanitization (`=`, `+`, `-`, `@`) on all Excel (`.xlsx`) exports and safe DOM rendering.
+  - Automatic purge of local cached PII/records upon logout.
+- **UI & Navigation Polish**: Unified **Employees** (`Сотрудники`) directory naming across all shells, fixed header/popover stacking across glass and textured workspaces, and refined compact rail typography.
 
 ---
 
-## 🔔 3. Интеллектуальная система уведомлений
+## 🛠️ Core Functional Modules
 
-Для непрерывного обмена информацией система снабжена продвинутым многоканальным интерфейсом информирования участников:
+### 📊 Interactive Dashboard
+- Real-time KPI cards tracking budgets, spending, pending approvals, procurement in progress, and deliveries.
+- Interactive construction site map displaying active project coordinates, live on-site weather forecasts, and currency exchange rates.
+- Spending breakdown charts and delivery dynamics powered by `recharts`.
 
-1. **Мгновенный интерактивный колокольчик на экране:**
-   * Отображение количества непрочитанных событий в режиме реального времени. Наличие анимации мерцания колокольчика при поступлении срочного уведомления.
-   * Интуитивная декрементация счетчика: как только конкретное уведомление отмечается прочитанным или удаляется, цифра на колокольчике моментально снижается.
-   * Функция «Прочитать все» для моментальной очистки непрочитанного списка в 1 клик.
-2. **Push-уведомления браузера:**
-   * Интегрированное системное всплывающее информирование через Service Worker. Работает на компьютерах и смартфонах в фоновом режиме.
-3. **Email-уведомления на электронную почту:**
-   * При создании прорабом новой заявки бэкенд-сервер формирует красивое письмо с номером документа, темой, названием проекта и полным перечнем запрашиваемых ТМЦ, отправляя его на зарегистрированную личную почту.
-4. **Бесплатная СМС-рассылка (Эмуляция SMS Gateway):**
-   * Дублирование критически важной информации на мобильный телефон сотрудника. 
-   * Интегрирована симулируемая виртуальная отправка на номера телефонов через закрытый бэкенд-шлюз с выводом статуса доставки сообщения.
-5. **Всплывающее резюме-окно (Toast-уведомления и Bottom Sheet):**
-   * Специализированое выезжающее снизу интерактивное окно подтверждения об успешной отправке заявки. В деталях окна показывается статус отправки Email и Смс на привязанные реквизиты сотрудника.
+### 📝 Procurement Requests & Multi-Stage Approval
+- Structured workflow: `pending` → `pm_approved` → `admin_approved` → `working` → `delivered` (or `rejected` with mandatory reason).
+- Spreadsheet-style item tables with quantity, unit, pricing, totals, and attachment uploads (invoices, waybills, defect reports).
+- Immutable **Audit Trail** logging timestamps, authors, actions, and before/after values.
+
+### 🏗️ Projects & Budgets
+- Site catalog with addresses, geocoordinates, project managers, and schedules.
+- Real-time budget utilization tracking with over-budget warnings and expense categories.
+
+### 🤝 Suppliers, Companies & Employees
+- Multi-company directory with tax IDs (INN/KPP), banking details, downloadable company cards, and supplier categorization.
+- Role-based access control (**Super Admin**, **Administrator**, **Employee / Foreman**) scoped to assigned companies and sites.
+- Optional quick-login links for field foremen and subcontractors.
+
+### 🔔 Notifications & Reporting
+- In-app real-time notification bell with unread counters and 1-click "Mark all as read".
+- Browser Push notifications via Service Worker (PWA), automated Email alerts, and SMS gateway simulation.
+- One-click **Excel (`.xlsx`)** and **PDF** export for accounting and executive reporting.
 
 ---
 
-## 📊 4. Модуль детальной аналитики и отчетов (Analytics)
-* Формирование графических диаграмм рассеяния, круговых диаграмм структуры расходов и трендов ценообразования (библиотеки `d3`, `recharts`).
-* Быстрый экспорт любых отчетов, реестров согласования за период или карточек ТМЦ в файлы форматов `.xlsx` (Excel) и `.csv` для бухгалтерии и финансового анализа.
-* Срезы по самым востребованным материалам на различных интервалах времени.
+## ⚖️ Honest Pros & Cons (Плюсы и минусы)
+
+Every architecture involves real trade-offs. Here is an honest breakdown of where **Snab-Expert v2.0** excels and where its current limitations lie:
+
+### ✅ Pros (Плюсы)
+1. **Zero-Delay Real-Time Sync & Offline-First Field Reliability**: Built on Firebase Firestore + PWA caching + local draft queuing. Foremen on sites with poor or zero cellular coverage can draft requests offline and sync automatically once signal returns.
+2. **True Multi-Tenant Data Isolation**: Every collection and API route enforces strict `companyId` and role checks via deployed `firestore.rules` and server-side token validation, preventing cross-company data leakage.
+3. **7 Distinct Workspace Shells + Full Bilingual `EN / RU`**: Teams can choose anything from a minimalist corporate layout (*Standard*) or CAD-style drafting interface (*CAD*) to desktop-like workspaces (*Air / Pro / Fluent*), switching between English and Russian without reloading.
+4. **Spreadsheet-Friendly Procurement & Clean Exports**: Built around the table-first workflow construction procurement teams actually use, with sanitized `.xlsx` and `.pdf` exports ready for accounting.
+5. **Fast Deployment & Low Infrastructure Overhead**: Single Node.js/Express server + Vite React SPA + serverless Firebase backend means no database cluster maintenance or complex DevOps pipelines.
+6. **Hardened Security Baseline**: Passwords are never stored in the database, cached records are wiped on sign-out, and spreadsheet exports strip CSV/Excel formula-injection vectors.
+
+### ⚠️ Cons & Current Limitations (Минусы и ограничения)
+1. **NoSQL Reporting Limits (Firestore vs. SQL)**: Complex cross-collection joins, multi-year financial ledgers, and heavy ad-hoc BI aggregations are less flexible in Firestore than in a relational PostgreSQL database and require client-side aggregation.
+2. **Firebase Free-Tier Read Quota Sensitivity**: Real-time listeners across large organizations with thousands of monthly requests can consume Firestore read quotas quickly unless paired with a Blaze (pay-as-you-go) plan and pagination tuning.
+3. **SMS Notifications Are Emulated by Default**: Email delivery works through configured SMTP/mail settings, while SMS notifications currently run through an emulated gateway stub and require plugging in a commercial SMS provider (e.g., Twilio, SMS.ru) for live cellular delivery.
+4. **Regional Defaults for Maps & Currency**: Interactive maps use Yandex Maps API and currency widgets default to CBR/RUB conventions—international deployments outside CIS may want to swap the map provider (e.g., Google Maps / Mapbox) and default currency.
+5. **Larger Client Bundle Size**: Bundling `xlsx`, `jspdf`, `html2canvas`, `recharts`, and high-resolution workspace wallpapers increases initial load size (mitigated on repeat visits via PWA service worker caching).
+6. **Hybrid i18n Layer**: While navigation chrome, themes, Settings, and curated UI terms use native React i18n + a lossless dictionary translator, user-generated database content (company names, request comments, custom item names) remains in the language entered by the user.
 
 ---
 
-*Платформа обеспечивает беспрецедентный контроль каждого рубля от этапа формирования заявки на стройплощадке до фактического прихода материалов на производство.*
+## 🧱 Tech Stack
+
+- **Frontend**: React 19, TypeScript, Vite 6, Tailwind CSS v4, `@tanstack/react-table`, `recharts`, `lucide-react`, `motion`, `vite-plugin-pwa`
+- **Backend**: Node.js, Express, `tsx`, `firebase-admin`
+- **Database & Auth**: Firebase Firestore (with strict multi-tenant `firestore.rules`), Firebase Authentication
+- **Exports**: `@e965/xlsx`, `jspdf`, `html2canvas`
+
+---
+
+## 🚀 Quick Start
+
+```bash
+# 1. Install dependencies
+npm install
+
+# 2. Configure environment variables
+cp .env.example .env
+# Fill in your Firebase, SMTP, and app settings in .env
+
+# 3. Start development server (port 3000)
+npm run dev
+
+# 4. Build for production
+npm run build
+npm start
+```
+
+### Database Backup Utilities
+```bash
+npm run db:export   # Export Firestore collections
+npm run db:import   # Restore Firestore collections
+```
+
+---
+
+## 📄 Release Notes
+
+See [CHANGELOG.md](./CHANGELOG.md) for full details of **v2.0.0**.

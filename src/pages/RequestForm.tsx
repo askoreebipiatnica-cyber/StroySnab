@@ -43,7 +43,7 @@ import {
   flexRender, 
   createColumnHelper 
 } from '@tanstack/react-table';
-import { cn } from '../lib/utils';
+import { cn, getAuthHeaders, isAllowedUploadFile, isSafeAttachmentUrl, SAFE_FILE_ACCEPT, sanitizeSpreadsheetCell } from '../lib/utils';
 import { toast } from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import { createNotification, notifyCompanyRole } from '../lib/notifications';
@@ -66,10 +66,13 @@ interface TableItem {
 interface Attachment {
   id: string;
   name: string;
-  url: string;
+  url?: string;
+  fileUrl?: string;
   size: number;
   createdAt: string;
   uploadedBy: string;
+  uploadedById?: string;
+  type?: string;
 }
 
 interface AuditLog {
@@ -586,10 +589,30 @@ export default function RequestForm() {
         finalStatus = finalPmApproved ? 'approved' : 'pending';
         toast.success('Заявка согласована (Согласователь 2)');
       }
+    } else if (isNewStatus === 'rejected') {
+      if (!isEligibleApprover) {
+        toast.error('Недостаточно прав для отклонения заявки');
+        setLoading(false);
+        return;
+      }
+      finalStatus = 'rejected';
     } else if (isNewStatus === 'pending') {
       finalStatus = 'pending';
     } else if (isNewStatus) {
       finalStatus = isNewStatus;
+    }
+
+    // Validate item quantities (no NaN, Infinity, or negative quantities)
+    const invalidItem = data.find(item => {
+      const qty = Number(item.quantity);
+      if (!Number.isFinite(qty) || qty < 0) return true;
+      if (finalStatus !== 'draft' && item.materialName?.trim() && qty <= 0) return true;
+      return false;
+    });
+    if (invalidItem) {
+      toast.error(`Укажите корректное положительное количество для позиции "${invalidItem.materialName || 'без названия'}"`);
+      setLoading(false);
+      return;
     }
 
     const pSelected = projects.find(pr => pr.id === projectId);
@@ -678,19 +701,24 @@ export default function RequestForm() {
         await updateDoc(doc(db, 'requests', requestId), requestData);
       }
 
-      // Sync Items
-      const batch = writeBatch(db);
-      // Delete old items then add new ones (simplified for applet logic)
-      const existingItems = await getDocs(collection(db, `requests/${requestId}/items`));
-      existingItems.forEach(d => batch.delete(d.ref));
-      
-      data.forEach(item => {
-         const itemRef = doc(collection(db, `requests/${requestId}/items`), item.id);
-         const { id: _, ...itemPayload } = item;
-         batch.set(itemRef, { ...itemPayload, companyId: activeCompId });
-      });
+      // Sync Items only when creating or when user has edit permissions
+      if (isNewRequest || canEdit) {
+        const batch = writeBatch(db);
+        const existingItems = await getDocs(collection(db, `requests/${requestId}/items`));
+        existingItems.forEach(d => batch.delete(d.ref));
 
-      await batch.commit();
+        data.forEach(item => {
+          const itemRef = doc(collection(db, `requests/${requestId}/items`), item.id);
+          const { id: _, ...itemPayload } = item;
+          batch.set(itemRef, {
+            ...itemPayload,
+            quantity: Math.max(0, Number(itemPayload.quantity) || 0),
+            companyId: activeCompId,
+          });
+        });
+
+        await batch.commit();
+      }
       
       // Save Audit Log
       await addDoc(collection(db, `requests/${requestId}/logs`), {
@@ -704,7 +732,6 @@ export default function RequestForm() {
       // Clear the temporary IndexedDB cache on successful cloud write
       if (localId !== null) {
         await offlineStore.deleteRequest(localId);
-        console.log("🗑️ Deleted synchronized IndexedDB temporary cache.");
       }
 
       toast.success('Сохранено успешно в облако!');
@@ -720,19 +747,20 @@ export default function RequestForm() {
         const emailSubject = `Заявка №${finalRequestNumber} успешно создана`;
         const emailBody = `Здравствуйте, ${profile?.fullName || 'сотрудник'}!\n\nВаша заявка №${finalRequestNumber} "${title.trim()}" на проект "${projectName}" успешно создана и отправлена на согласование.\n\nС уважением,\nСистема снабжения СтройСнаб`;
         const smsMessage = `Заявка №${finalRequestNumber} успешно создана. Тема: ${title.trim()}.`;
+        const authHeaders = await getAuthHeaders({ 'Content-Type': 'application/json' });
 
         if (email) {
           try {
-            await fetch('/api/notify-email', {
+            const resp = await fetch('/api/notify-email', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: authHeaders,
               body: JSON.stringify({
                 to: email,
                 subject: emailSubject,
                 body: emailBody
               })
             });
-            emailSent = true;
+            emailSent = resp.ok;
           } catch (e) {
             console.error('Error sending email:', e);
           }
@@ -740,15 +768,15 @@ export default function RequestForm() {
 
         if (phone) {
           try {
-            await fetch('/api/notify-sms', {
+            const resp = await fetch('/api/notify-sms', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: authHeaders,
               body: JSON.stringify({
                 to: phone,
                 message: smsMessage
               })
             });
-            smsSent = true;
+            smsSent = resp.ok;
           } catch (e) {
             console.error('Error sending SMS:', e);
           }
@@ -851,17 +879,17 @@ export default function RequestForm() {
   const handleExcelExport = () => {
     const exportData = data.map(item => ({
       '№': item.index,
-      'Наименование материала': item.materialName,
-      'Ед. изм.': item.unit,
+      'Наименование материала': sanitizeSpreadsheetCell(item.materialName),
+      'Ед. изм.': sanitizeSpreadsheetCell(item.unit),
       'Кол-во': item.quantity,
-      'Поставщик': item.supplierName,
-      'Артикул': item.article,
-      'Примечание': item.note
+      'Поставщик': sanitizeSpreadsheetCell(item.supplierName),
+      'Артикул': sanitizeSpreadsheetCell(item.article),
+      'Примечание': sanitizeSpreadsheetCell(item.note)
     }));
     const ws = XLSX.utils.json_to_sheet(exportData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Позиции");
-    XLSX.writeFile(wb, `Заявка_${requestNumber}.xlsx`);
+    XLSX.writeFile(wb, `Заявка_${requestNumber || 'экспорт'}.xlsx`);
   };
 
   const handlePaste = (e: React.ClipboardEvent) => {
@@ -906,6 +934,13 @@ export default function RequestForm() {
     }
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const validation = isAllowedUploadFile(file);
+    if (!validation.ok) {
+      toast.error(validation.error);
+      e.target.value = '';
+      return;
+    }
 
     const fileToBase64 = (f: File): Promise<string> => {
       return new Promise<string>((resolve, reject) => {
@@ -999,17 +1034,38 @@ export default function RequestForm() {
       const attachment: Omit<Attachment, 'id'> = {
         name: file.name,
         url: downloadUrl,
+        fileUrl: downloadUrl,
+        type: file.type,
         size: file.size,
         createdAt: new Date().toISOString(),
-        uploadedBy: profile.fullName
+        uploadedBy: profile.fullName,
+        uploadedById: profile.uid,
       };
-      await addDoc(collection(db, `requests/${id}/attachments`), attachment);
-      setAttachments(prev => [{ id: 'temp-' + Date.now(), ...attachment }, ...prev]);
+      const added = await addDoc(collection(db, `requests/${id}/attachments`), attachment);
+      setAttachments(prev => [{ id: added.id, ...attachment }, ...prev]);
       toast.success('Файл успешно загружен и прикреплен');
     } catch (error: any) {
       console.error('Upload error in RequestForm:', error);
       toast.error(error.message || 'Ошибка загрузки файла');
+    } finally {
+      e.target.value = '';
     }
+  };
+
+  const handleDownloadAttachment = (att: Attachment) => {
+    const targetUrl = att.url || att.fileUrl || '';
+    if (!isSafeAttachmentUrl(targetUrl)) {
+      toast.error('Невозможно скачать файл: небезопасная или отсутствующая ссылка');
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = targetUrl;
+    link.download = att.name || 'attachment';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const columns = useMemo(() => [
@@ -1190,18 +1246,26 @@ export default function RequestForm() {
             onClick={async () => {
               try {
                 const companyId = crypto.randomUUID();
+                const nowIso = new Date().toISOString();
                 await setDoc(doc(db, 'companies', companyId), {
+                  id: companyId,
                   name: 'Моя компания',
-                  createdAt: new Date().toISOString()
+                  ownerId: user.uid,
+                  createdAt: nowIso,
+                  settings: {
+                    currency: 'RUB',
+                    vat: 20,
+                  },
                 });
                 await setDoc(doc(db, 'users', user.uid), {
                   email: user.email,
                   fullName: user.displayName || user.email?.split('@')[0] || 'Пользователь',
-                  role: 'super_admin',
+                  role: 'admin',
+                  isApprover: true,
                   companyId,
-                  createdAt: new Date().toISOString()
+                  createdAt: nowIso
                 });
-                toast.success('Профиль администратора создан!');
+                toast.success('Профиль администратора компании создан!');
                 window.location.reload();
               } catch (e: any) {
                 toast.error('Ошибка создания: ' + e.message);
@@ -1209,7 +1273,7 @@ export default function RequestForm() {
             }}
             className="px-6 py-3 bg-slate-900 text-white rounded-xl shadow-lg hover:bg-slate-800 transition-all font-bold animate-pulse"
           >
-            Создать мой профиль (Админ)
+            Создать профиль администратора компании
           </button>
         )}
       </div>
@@ -1642,7 +1706,7 @@ export default function RequestForm() {
               </div>
               <label className="text-[10px] font-black text-primary-600 hover:text-primary-700 dark:text-primary-500 dark:hover:text-primary-400 cursor-pointer flex items-center gap-1 transition-colors uppercase tracking-widest">
                 <Plus className="w-4 h-4" /> Прикрепить файл
-                <input type="file" onChange={handleFileUpload} className="hidden" />
+                <input type="file" accept={SAFE_FILE_ACCEPT} onChange={handleFileUpload} className="hidden" />
               </label>
             </div>
             
@@ -1658,10 +1722,15 @@ export default function RequestForm() {
                       </div>
                       <div className="overflow-hidden">
                         <p className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate">{att.name}</p>
-                        <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase font-bold tracking-tighter">{(att.size / 1024).toFixed(1)} KB • {att.uploadedBy}</p>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase font-bold tracking-tighter">{((att.size || 0) / 1024).toFixed(1)} KB • {att.uploadedBy}</p>
                       </div>
                     </div>
-                    <button className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white opacity-80 lg:opacity-0 lg:group-hover:opacity-100 transition-all">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadAttachment(att)}
+                      title="Скачать вложение"
+                      className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white opacity-80 lg:opacity-0 lg:group-hover:opacity-100 transition-all cursor-pointer"
+                    >
                       <Download className="w-4 h-4" />
                     </button>
                   </div>

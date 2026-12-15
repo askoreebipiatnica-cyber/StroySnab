@@ -13,7 +13,7 @@ import { db, storage } from '../lib/firebase';
 import { collection, addDoc, doc, updateDoc, writeBatch } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { toast } from 'react-hot-toast';
-import { cn } from '../lib/utils';
+import { cn, isAllowedUploadFile, SAFE_FILE_ACCEPT } from '../lib/utils';
 
 interface DeliveryModalProps {
   isOpen: boolean;
@@ -50,6 +50,12 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      const validation = isAllowedUploadFile(file);
+      if (!validation.ok) {
+        toast.error(validation.error);
+        e.target.value = '';
+        return;
+      }
       setAttachment(file);
       
       // If previous preview exists, revoke it
@@ -90,10 +96,12 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
     setLoading(true);
     try {
       // 1. Update Request Status
+      const nowIso = new Date().toISOString();
       const requestRef = doc(db, 'requests', request.id);
       await updateDoc(requestRef, {
         status: 'delivered',
-        deliveredAt: new Date().toISOString(),
+        deliveredAt: nowIso,
+        updatedAt: nowIso,
         deliveryType: mode,
         deliveredBy: profile?.fullName || 'Супер Админ',
         deliveredById: profile?.uid || 'super_admin'
@@ -202,6 +210,7 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
           name: attachment.name,
           type: attachment.type,
           size: attachment.size,
+          url: finalFileUrl,
           fileUrl: finalFileUrl,
           uploadedBy: profile?.fullName || 'Пользователь',
           uploadedById: profile?.uid || 'user',
@@ -214,6 +223,7 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
           name: 'УПД_Подтверждено_Супер_Админом (Тест).txt',
           type: 'text/plain',
           size: 0,
+          url: '',
           fileUrl: '',
           uploadedBy: profile?.fullName || 'Супер Админ',
           uploadedById: profile?.uid || 'super_admin',
@@ -227,8 +237,10 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
         const batch = writeBatch(db);
         items.forEach(item => {
           const itemRef = doc(db, `requests/${request.id}/items`, item.id);
+          const rawQty = itemQuantities[item.id];
+          const safeQty = Number.isFinite(rawQty) ? Math.max(0, rawQty) : 0;
           batch.update(itemRef, {
-            actualDeliveredQuantity: itemQuantities[item.id] || 0,
+            actualDeliveredQuantity: safeQty,
             isDelivered: selectedItemIds.includes(item.id)
           });
         });
@@ -336,6 +348,7 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
               <input 
                 ref={fileInputRef} 
                 type="file" 
+                accept={SAFE_FILE_ACCEPT}
                 className="hidden" 
                 onChange={handleFileSelect} 
               />
@@ -495,7 +508,13 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
                                 min="0"
                                 step="any"
                                 value={itemQuantities[item.id] ?? item.quantity}
-                                onChange={(e) => setItemQuantities(prev => ({ ...prev, [item.id]: parseFloat(e.target.value) || 0 }))}
+                                onChange={(e) => {
+                                  const parsed = parseFloat(e.target.value);
+                                  setItemQuantities(prev => ({
+                                    ...prev,
+                                    [item.id]: Number.isFinite(parsed) ? Math.max(0, parsed) : 0,
+                                  }));
+                                }}
                                 className="w-24 px-2 py-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-right font-black text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-sky-500"
                               />
                               <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase">{item.unit || 'шт'}</span>

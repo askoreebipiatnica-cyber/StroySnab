@@ -109,7 +109,7 @@ export default function DeleteConfirmationModal({
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-1/2 py-3 px-4 flex items-center justify-center gap-2 font-bold rounded-xl text-white transition-all text-sm cursor-pointer bg-red-650 hover:bg-red-700 shadow-md shadow-red-500/10 disabled:bg-slate-200 dark:disabled:bg-slate-800"
+                  className="w-1/2 py-3 px-4 flex items-center justify-center gap-2 font-bold rounded-xl text-white transition-all text-sm cursor-pointer bg-red-600 hover:bg-red-700 shadow-md shadow-red-500/10 disabled:bg-slate-200 dark:disabled:bg-slate-800"
                 >
                   <Trash2 className="w-4 h-4" />
                   {isSubmitting ? 'Удаление...' : 'Да'}

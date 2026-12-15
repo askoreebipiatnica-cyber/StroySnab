@@ -4,10 +4,10 @@ import { initializeApp, getApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { db, auth } from '../lib/firebase';
 import { useAuth } from '../hooks/useAuth';
-import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Eye, EyeOff, Key, Phone, Briefcase, Pencil, Search, Trash2 } from 'lucide-react';
+import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Key, Phone, Briefcase, Pencil, Search, Trash2, Copy, Check } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useSearchParams } from 'react-router-dom';
-import { cn } from '../lib/utils';
+import { cn, generateSecurePassword } from '../lib/utils';
 import firebaseConfig from '../../firebase-applet-config.json';
 import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 
@@ -24,6 +24,8 @@ export default function Users() {
   const [newUserAssignedProjects, setNewUserAssignedProjects] = useState<string[]>([]);
   const [generatedId, setGeneratedId] = useState('');
   const [generatedPassword, setGeneratedPassword] = useState('');
+  const [createdCredentials, setCreatedCredentials] = useState<{ fullName: string; id: string; password: string } | null>(null);
+  const [copiedField, setCopiedField] = useState<'id' | 'pass' | null>(null);
   const [loading, setLoading] = useState(false);
 
   // Super Admin specific state
@@ -66,7 +68,9 @@ export default function Users() {
     try {
       const companyId = crypto.randomUUID();
       await setDoc(doc(db, 'companies', companyId), {
+        id: companyId,
         name: newCompanyName.trim(),
+        ownerId: profile?.uid || '',
         createdAt: new Date().toISOString(),
         settings: {
           currency: 'RUB',
@@ -101,6 +105,15 @@ export default function Users() {
   };
 
   const handleDeleteUser = async (user: any) => {
+    if (!user) return;
+    if (user.id === profile?.uid) {
+      toast.error('Нельзя удалить собственную учётную запись.');
+      return;
+    }
+    if (user.role === 'super_admin' && profile?.role !== 'super_admin') {
+      toast.error('Недостаточно прав для удаления супер-администратора.');
+      return;
+    }
     setLoading(true);
     try {
       await deleteDoc(doc(db, 'users', user.id));
@@ -108,6 +121,8 @@ export default function Users() {
         await deleteDoc(doc(db, 'public_id_map', user.customId));
       }
       toast.success(`Сотрудник "${user.fullName}" успешно удален.`);
+      setDeleteModalOpen(false);
+      setUserToDelete(null);
       fetchUsers();
     } catch (err: any) {
       toast.error('Ошибка удаления сотрудника: ' + err.message);
@@ -198,7 +213,7 @@ export default function Users() {
         }
       }
       const nextId = nextIdNum.toString().padStart(4, '0');
-      const nextPass = Math.floor(100000 + Math.random() * 900000).toString();
+      const nextPass = generateSecurePassword(10);
       
       setGeneratedId(nextId);
       setGeneratedPassword(nextPass);
@@ -224,43 +239,52 @@ export default function Users() {
       }
     }
 
+    const safeRole = newUserRole === 'admin' ? 'admin' : 'employee';
+
     setLoading(true);
     try {
       const secondaryApp = getApps().find(a => a.name === 'Secondary') || initializeApp(firebaseConfig, 'Secondary');
       const secondaryAuth = getAuth(secondaryApp);
       
       const email = `${generatedId}@${targetCompanyId}.local`;
+      const nowIso = new Date().toISOString();
       
       // Create user in Auth
       const userCred = await createUserWithEmailAndPassword(secondaryAuth, email, generatedPassword);
       const uid = userCred.user.uid;
 
-      // Create profile in Firestore
+      // Create profile in Firestore WITHOUT storing plaintext password
       await setDoc(doc(db, 'users', uid), {
         email,
-        fullName: newUserName,
+        fullName: newUserName.trim(),
         phone: newUserPhone,
-        personalEmail: newUserPersonalEmail,
-        position: newUserPosition,
-        role: newUserRole,
+        personalEmail: newUserPersonalEmail.trim(),
+        position: newUserPosition.trim(),
+        role: safeRole,
         isApprover: newUserIsApprover,
         companyId: targetCompanyId,
         customId: generatedId,
-        tempPassword: generatedPassword, 
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
         assignedProjectIds: newUserAssignedProjects
       });
 
-      // Create public ID mapping for login resolution
+      // Create public ID mapping for login resolution scoped to company
       await setDoc(doc(db, 'public_id_map', generatedId), {
         email: email,
-        updatedAt: new Date().toISOString()
+        companyId: targetCompanyId,
+        updatedAt: nowIso
       });
 
       // Sign out of secondary app
       await signOut(secondaryAuth);
       
-      toast.success(`Пользователь ${generatedId} создан!`);
+      const oneTimeCreds = {
+        fullName: newUserName.trim(),
+        id: generatedId,
+        password: generatedPassword,
+      };
+      setCreatedCredentials(oneTimeCreds);
+      toast.success(`Пользователь ${generatedId} создан! Сохраните пароль сейчас.`);
       setShowAddModal(false);
       setNewUserName('');
       setNewUserPhone('+7');
@@ -284,9 +308,28 @@ export default function Users() {
     }
   };
 
-  const handleRoleChange = async (userId: string, newRole: string) => {
+  const handleCopyCredential = async (value: string, field: 'id' | 'pass') => {
     try {
-      await updateDoc(doc(db, 'users', userId), { role: newRole });
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      setTimeout(() => setCopiedField(null), 2000);
+      toast.success('Скопировано в буфер обмена');
+    } catch {
+      toast.error('Не удалось скопировать. Выделите значение вручную.');
+    }
+  };
+
+  const handleRoleChange = async (targetUser: any, newRole: string) => {
+    if (targetUser.role === 'super_admin' && profile?.role !== 'super_admin') {
+      toast.error('Недостаточно прав для изменения роли супер-администратора');
+      return;
+    }
+    if (newRole === 'super_admin' && profile?.role !== 'super_admin') {
+      toast.error('Нельзя назначить роль супер-администратора');
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'users', targetUser.id), { role: newRole, updatedAt: new Date().toISOString() });
       fetchUsers();
       toast.success('Роль обновлена');
     } catch (e) {
@@ -824,16 +867,23 @@ export default function Users() {
                     {u.fullName}
                   </h3>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button 
-                      onClick={() => startEditing(u)}
-                      className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-all"
-                      title="Редактировать"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
+                    {(isSuperAdmin || u.role !== 'super_admin') && (
                       <button 
-                        onClick={() => handleDeleteUser(u)}
+                        onClick={() => startEditing(u)}
+                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-all"
+                        title="Редактировать"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {(profile?.role === 'admin' || profile?.role === 'super_admin') &&
+                      u.id !== profile?.uid &&
+                      (isSuperAdmin || u.role !== 'super_admin') && (
+                      <button 
+                        onClick={() => {
+                          setUserToDelete(u);
+                          setDeleteModalOpen(true);
+                        }}
                         className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all cursor-pointer"
                         title="Удалить сотрудника"
                       >
@@ -878,8 +928,9 @@ export default function Users() {
                 </div>
                 <select 
                   value={u.role} 
-                  onChange={(e) => handleRoleChange(u.id, e.target.value)}
-                  className="w-full bg-slate-100 dark:bg-slate-800 border-none rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all font-black uppercase text-[9px] tracking-wider text-slate-700 dark:text-slate-300 appearance-none shadow-inner cursor-pointer"
+                  disabled={!isSuperAdmin && u.role === 'super_admin'}
+                  onChange={(e) => handleRoleChange(u, e.target.value)}
+                  className="w-full bg-slate-100 dark:bg-slate-800 border-none rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-900 dark:focus:ring-primary-600 transition-all font-black uppercase text-[9px] tracking-wider text-slate-700 dark:text-slate-300 appearance-none shadow-inner cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <option value="employee">Сотрудник</option>
                   <option value="admin">Администратор</option>
@@ -922,16 +973,6 @@ export default function Users() {
                 </div>
               )}
             </div>
-
-            {u.tempPassword && (
-              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-1">
-                 <span className="text-[8px] font-black text-slate-300 dark:text-slate-600 uppercase tracking-widest shrink-0">Пароль</span>
-                <div className="flex items-center gap-1.5 bg-primary-50 dark:bg-primary-900/10 px-2 py-1 rounded-md border border-primary-100 dark:border-primary-900/20 shadow-inner">
-                  <Key className="w-2.5 h-2.5 text-primary-600 dark:text-primary-400 opacity-60" />
-                  <span className="text-[10px] font-mono font-black text-primary-900 dark:text-primary-400">{u.tempPassword}</span>
-                </div>
-              </div>
-            )}
           </div>
           );
         })}
@@ -940,7 +981,87 @@ export default function Users() {
         </div>
       )}
 
+      {/* One-Time Created User Credentials Modal */}
+      {createdCredentials && (
+        <div className="fixed inset-0 bg-slate-900/70 dark:bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-6">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-7 space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded-xl flex items-center justify-center">
+                  <Key className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-900 dark:text-white text-sm uppercase tracking-wider">Учётные данные сотрудника</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{createdCredentials.fullName}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreatedCredentials(null)}
+                className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+              >
+                <X className="w-5 h-5 text-slate-400" />
+              </button>
+            </div>
 
+            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+              Пароль отображается <strong>только один раз</strong> и не сохраняется в базе данных. Скопируйте его и передайте сотруднику по защищённому каналу.
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">ID для входа</div>
+                  <div className="font-mono text-base font-black text-slate-900 dark:text-white">{createdCredentials.id}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCredential(createdCredentials.id, 'id')}
+                  className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                  title="Копировать ID"
+                >
+                  {copiedField === 'id' ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                <div>
+                  <div className="text-[10px] text-slate-400 uppercase tracking-wider font-bold">Одноразовый пароль</div>
+                  <div className="font-mono text-base font-black text-slate-900 dark:text-white">{createdCredentials.password}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyCredential(createdCredentials.password, 'pass')}
+                  className="p-2 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                  title="Копировать пароль"
+                >
+                  {copiedField === 'pass' ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCreatedCredentials(null)}
+              className="w-full bg-primary-900 text-white font-black py-3.5 rounded-xl hover:opacity-90 transition-all uppercase tracking-widest text-xs"
+            >
+              Я сохранил пароль, закрыть
+            </button>
+          </div>
+        </div>
+      )}
+
+      <DeleteConfirmationModal
+        isOpen={deleteModalOpen}
+        onClose={() => {
+          setDeleteModalOpen(false);
+          setUserToDelete(null);
+        }}
+        onConfirm={() => handleDeleteUser(userToDelete)}
+        title="Удаление сотрудника"
+        entityName={userToDelete?.fullName || ''}
+        entityTypeLabel="сотрудника"
+      />
     </div>
   );
 }
