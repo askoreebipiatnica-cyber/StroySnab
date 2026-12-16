@@ -488,9 +488,26 @@ export const RU_TO_EN_EXACT: Record<string, string> = {
   'Качество системы: 100%': 'System Health: 100%',
   'Сбросить счетчики': 'Reset Counters',
   'Очистить терминал': 'Clear Terminal',
+
+  // Dashboard extras
+  'Вот актуальный обзор состояния и поставок вашей компании.': 'Live overview of your company procurement and deliveries.',
+  'Согласовано & в работе': 'Approved & In Progress',
+  'СОГЛАСОВАНО & В РАБОТЕ': 'APPROVED & IN PROGRESS',
+  'ЦБ РФ': 'CBR',
+  'ИСПОЛЬЗУЕТСЯ ПРИ ПЛАНИРОВАНИИ ИМПОРТНЫХ ПОСТАВОК': 'USED FOR IMPORT PROCUREMENT PLANNING',
+  'Используется при планировании импортных поставок': 'Used for import procurement planning',
+  'КАРТА ЯНДЕКС.МАРШРУТИЗАЦИИ': 'SITE LOCATIONS MAP',
+  'Карта Яндекс.Маршрутизации': 'Site Locations Map',
+  'Интерактивная карта Яндекс.Карты': 'Interactive Construction Sites Map',
+  'Общий (СПб)': 'General (SPb)',
+  'ОБЩИЙ (СПБ)': 'GENERAL (SPB)',
 };
 
 const PATTERN_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/^Добро пожаловать,\s*(.+?)!$/i, 'Welcome back, $1!'],
+  [/^Добро пожаловать,\s*(.+)$/i, 'Welcome back, $1'],
+  [/^Отображено на карте:\s*(\d+)\s*из\s*(\d+)$/i, 'Shown on map: $1 of $2'],
+  [/^ОТОБРАЖЕНО НА КАРТЕ:\s*(\d+)\s*ИЗ\s*(\d+)$/i, 'SHOWN ON MAP: $1 OF $2'],
   [/^Офлайн-черновики:\s*(\d+)$/i, 'Offline drafts: $1'],
   [/^Черновики:\s*(\d+)$/i, 'Drafts: $1'],
   [/^Тема:\s*(.+)$/i, 'Theme: $1'],
