@@ -15,6 +15,7 @@ import { generateSecureNumericId, generateSecurePassword } from '../lib/utils';
 import ThemeSwitcher from '../components/ThemeSwitcher';
 import ThemeBackdrop from '../components/shells/ThemeBackdrop';
 import { useTheme } from '../context/ThemeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 interface RegisteredCreds {
   id: string;
@@ -26,12 +27,16 @@ interface RegisteredCreds {
 
 export default function Login() {
   const { uiTheme, isDark } = useTheme();
+  const { language } = useLanguage();
+  const isEn = language === 'en';
   const [isRegister, setIsRegister] = useState(false);
+  const [isFirstRun, setIsFirstRun] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [authErrorMsg, setAuthErrorMsg] = useState<string | null>(null);
   const [creds, setCreds] = useState<RegisteredCreds | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [copiedPass, setCopiedPass] = useState(false);
@@ -41,6 +46,24 @@ export default function Login() {
   const [searchParams] = useSearchParams();
   const inviteCompanyId = searchParams.get('company');
   const [inviteCompanyName, setInviteCompanyName] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/status', { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && data.initialized === false) {
+          setIsFirstRun(true);
+          setIsRegister(true);
+        }
+      })
+      .catch(() => {
+        // Ignore network status probe errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const fetchInviteCompany = async () => {
@@ -61,20 +84,25 @@ export default function Login() {
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
+    setAuthErrorMsg(null);
 
     if (isRegister) {
       if (!fullName.trim() || !companyName.trim() || !email.trim()) {
-        toast.error('Пожалуйста, заполните все поля');
+        toast.error(isEn ? 'Please fill in all required fields' : 'Пожалуйста, заполните все поля');
         return;
       }
       const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailPattern.test(email.trim())) {
-        toast.error('Введите корректный рабочий Email адрес');
+        toast.error(isEn ? 'Please enter a valid work email' : 'Введите корректный рабочий Email адрес');
+        return;
+      }
+      if (password.trim() && password.trim().length < 6) {
+        toast.error(isEn ? 'Password must be at least 6 characters' : 'Пароль должен содержать минимум 6 символов');
         return;
       }
     } else {
       if (!email.trim() || !password.trim()) {
-        toast.error('Введите ID или почту, а также пароль');
+        toast.error(isEn ? 'Enter your ID or email and password' : 'Введите ID или почту, а также пароль');
         return;
       }
     }
@@ -87,9 +115,11 @@ export default function Login() {
       if (/^\d{3,6}$/.test(finalEmail)) {
         const mappingSnap = await getDoc(doc(db, 'public_id_map', finalEmail));
         if (mappingSnap.exists()) {
-          finalEmail = mappingSnap.data().email;
+          finalEmail = mappingSnap.data()?.email;
         } else {
-          toast.error('Пользователь с таким ID не найден');
+          const msg = isEn ? 'No user found with this ID' : 'Пользователь с таким ID не найден';
+          setAuthErrorMsg(msg);
+          toast.error(msg);
           setLoading(false);
           return;
         }
@@ -113,15 +143,15 @@ export default function Login() {
           generatedId = generateSecureNumericId(5);
         }
 
-        // Generate cryptographically strong 12-character one-time password
-        const generatedPassword = generateSecurePassword(12);
+        // Use user-chosen password if provided, otherwise generate a strong 12-char one-time password
+        const chosenPassword = password.trim() || generateSecurePassword(12);
 
-        // Create corporate user in Auth
-        const userCred = await createUserWithEmailAndPassword(auth, finalEmail, generatedPassword);
+        // Create corporate user in local SQLite Auth
+        const userCred = await createUserWithEmailAndPassword(auth, finalEmail, chosenPassword);
         const companyId = crypto.randomUUID();
         const nowIso = new Date().toISOString();
 
-        // 1. Создаём компанию с привязкой к владельцу
+        // 1. Create company linked to owner
         await setDoc(doc(db, 'companies', companyId), {
           id: companyId,
           name: companyName.trim(),
@@ -133,7 +163,7 @@ export default function Login() {
           },
         });
 
-        // 2. Создаём профиль администратора (первый аккаунт на новом сервере получает роль super_admin)
+        // 2. Create administrator profile (first account on fresh server gets super_admin)
         await setDoc(doc(db, 'users', userCred.user.uid), {
           email: finalEmail,
           fullName: fullName.trim(),
@@ -144,33 +174,38 @@ export default function Login() {
           createdAt: nowIso,
         });
 
-        // 3. Создаём связку ID для входа с привязкой к компании
+        // 3. Create numeric ID mapping for quick sign-in
         await setDoc(doc(db, 'public_id_map', generatedId), {
           email: finalEmail,
           companyId,
           updatedAt: nowIso,
         });
 
+        setIsFirstRun(false);
         setCreds({
           id: generatedId,
-          pass: generatedPassword,
+          pass: chosenPassword,
           email: finalEmail,
           company: companyName.trim(),
           fullName: fullName.trim(),
         });
 
-        toast.success('Компания и администратор успешно зарегистрированы!');
+        toast.success(
+          isEn
+            ? 'Company and administrator account created!'
+            : 'Компания и администратор успешно зарегистрированы!'
+        );
       } else {
         await signInWithEmailAndPassword(auth, finalEmail, password);
 
-        // Handle case where user exists in Auth but document is missing in Firestore
+        // Handle case where user exists in Auth but profile document is missing
         const userDoc = await getDoc(doc(db, 'users', auth.currentUser?.uid || ''));
         if (!userDoc.exists() && auth.currentUser) {
           const companyId = crypto.randomUUID();
           const nowIso = new Date().toISOString();
           await setDoc(doc(db, 'companies', companyId), {
             id: companyId,
-            name: 'Моя компания',
+            name: 'My Company',
             ownerId: auth.currentUser.uid,
             createdAt: nowIso,
             settings: {
@@ -187,20 +222,40 @@ export default function Login() {
             createdAt: nowIso,
           });
         }
-        toast.success('С возвращением!');
+        toast.success(isEn ? 'Welcome back!' : 'С возвращением!');
         navigate('/');
       }
     } catch (error: any) {
-      console.error('Auth Error:', error?.code || 'unknown');
-      if (error.code === 'auth/email-already-in-use') {
-        toast.error('Аккаунт с этой почтой уже зарегистрирован.');
+      const code = error?.code || 'unknown';
+      if (code === 'auth/email-already-in-use') {
+        const msg = isEn
+          ? 'An account with this email is already registered.'
+          : 'Аккаунт с этой почтой уже зарегистрирован.';
+        setAuthErrorMsg(msg);
+        toast.error(msg);
         setIsRegister(false);
-      } else if (error.code === 'auth/weak-password') {
-        toast.error('Слишком слабый пароль (минимум 6 символов).');
-      } else if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
-        toast.error('Неверный ID/Email или пароль.');
+      } else if (code === 'auth/weak-password') {
+        const msg = isEn
+          ? 'Password is too short (minimum 6 characters).'
+          : 'Слишком слабый пароль (минимум 6 символов).';
+        setAuthErrorMsg(msg);
+        toast.error(msg);
+      } else if (
+        code === 'auth/user-not-found' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/invalid-credential'
+      ) {
+        const msg = isEn
+          ? 'Invalid ID/Email or password. If this is a new server, register a company first.'
+          : 'Неверный ID/Email или пароль. Если это новая база сервера — сначала зарегистрируйте компанию.';
+        setAuthErrorMsg(msg);
+        toast.error(msg);
       } else {
-        toast.error('Ошибка аутентификации. Проверьте данные и попробуйте снова.');
+        const msg = isEn
+          ? 'Authentication failed. Check your details and try again.'
+          : 'Ошибка аутентификации. Проверьте данные и попробуйте снова.';
+        setAuthErrorMsg(msg);
+        toast.error(msg);
       }
     } finally {
       setLoading(false);
@@ -352,6 +407,21 @@ export default function Login() {
         ) : (
           /* Form Screen */
           <form onSubmit={handleAuth} className="p-8 space-y-4 font-sans">
+            {isFirstRun && isRegister && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 text-xs text-sky-800 dark:text-sky-200 leading-relaxed">
+                <strong>{isEn ? 'First-run server setup:' : 'Первый запуск сервера:'}</strong>{' '}
+                {isEn
+                  ? 'Local SQLite database is empty. Register your company below to create the Super Administrator account.'
+                  : 'Локальная база SQLite пуста. Зарегистрируйте компанию ниже — первый аккаунт автоматически станет Супер-Администратором.'}
+              </div>
+            )}
+
+            {authErrorMsg && (
+              <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs text-rose-700 dark:text-rose-300 leading-relaxed">
+                {authErrorMsg}
+              </div>
+            )}
+
             <div className="space-y-4">
               {isRegister ? (
                 <>
@@ -396,6 +466,22 @@ export default function Login() {
                         onChange={(e) => setCompanyName(e.target.value)}
                         className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-400 focus:border-transparent outline-none transition-all text-sm"
                         placeholder="ООО СнабКомплект"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                      {isEn ? 'Password (optional — leave blank to auto-generate)' : 'Пароль (необязательно — пусто для автогенерации)'}
+                    </label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="w-full pl-10 pr-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-lg focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-400 focus:border-transparent outline-none transition-all text-sm"
+                        placeholder={isEn ? 'Min 6 characters or leave blank' : 'Минимум 6 символов или оставьте пустым'}
                       />
                     </div>
                   </div>
@@ -449,6 +535,7 @@ export default function Login() {
                 type="button"
                 onClick={() => {
                   setIsRegister(!isRegister);
+                  setAuthErrorMsg(null);
                   setFullName('');
                   setCompanyName('');
                   setEmail('');
