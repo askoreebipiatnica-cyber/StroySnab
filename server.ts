@@ -1,7 +1,6 @@
 import "dotenv/config";
 import express from "express";
 import path from "path";
-import { createServer as createViteServer } from "vite";
 import { registerLocalRoutes, resolveAuthenticatedUser } from "./src/server/localRoutes";
 
 const EMAIL_REGEX = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -315,13 +314,29 @@ async function startServer() {
     return res.json({ success: true, message: "SMS queued" });
   });
 
-  // Vite middleware for development
+  // Start listening immediately so port 3000 binds in <200ms on cold boot
   if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
+    let viteMiddleware: express.RequestHandler | null = null;
+    const viteReady = import("vite")
+      .then(({ createServer }) =>
+        createServer({
+          server: { middlewareMode: true },
+          appType: "spa",
+        })
+      )
+      .then((vite) => {
+        viteMiddleware = vite.middlewares;
+        return vite.middlewares;
+      });
+
+    app.use(async (req, res, next) => {
+      try {
+        const mw = viteMiddleware ?? (await viteReady);
+        mw(req, res, next);
+      } catch (err) {
+        next(err);
+      }
     });
-    app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));

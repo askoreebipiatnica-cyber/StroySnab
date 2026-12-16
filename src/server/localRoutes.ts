@@ -229,6 +229,69 @@ function canWriteDocument(
     }
   }
 
+  // Enforce assignee/admin-only reassignment on already-claimed procurement requests
+  if (collectionPath === "requests" && data) {
+    const existingReq = getDocument("requests", docId);
+    if (existingReq) {
+      const currentAssigneeId = existingReq.data?.workingById || existingReq.data?.procurementUserId || "";
+      const isChangingAssignee =
+        (data.workingById !== undefined && data.workingById !== existingReq.data?.workingById) ||
+        (data.procurementUserId !== undefined && data.procurementUserId !== existingReq.data?.procurementUserId);
+      const isReleasingWorking =
+        existingReq.data?.status === "working" && data.status === "approved";
+
+      if (currentAssigneeId && (isChangingAssignee || isReleasingWorking)) {
+        if (!isAdmin && currentAssigneeId !== user.uid) {
+          return {
+            ok: false,
+            reason: "Only the assigned procurement employee or an administrator can reassign this request",
+          };
+        }
+      }
+    }
+  }
+
+  // Enforce assignee/admin-only bill/quote attachment uploads on claimed requests
+  const attachmentMatch = collectionPath.match(/^requests\/([^/]+)\/attachments$/);
+  if (attachmentMatch && data?.category === "bill") {
+    const parentReq = getDocument("requests", attachmentMatch[1]);
+    if (!parentReq) {
+      return { ok: false, reason: "Parent request not found" };
+    }
+    if (!isSuper && user.companyId && parentReq.companyId && parentReq.companyId !== user.companyId) {
+      return { ok: false, reason: "Cross-company write denied" };
+    }
+    const currentAssigneeId = parentReq.data?.workingById || parentReq.data?.procurementUserId || "";
+    if (currentAssigneeId && !isAdmin && currentAssigneeId !== user.uid) {
+      return {
+        ok: false,
+        reason: "Only the assigned procurement employee or an administrator can upload invoices or quotes",
+      };
+    }
+  }
+
+  // Enforce company-scoped, non-spoofable per-request chat messages
+  const messageMatch = collectionPath.match(/^requests\/([^/]+)\/messages$/);
+  if (messageMatch) {
+    const parentReq = getDocument("requests", messageMatch[1]);
+    if (!parentReq) {
+      return { ok: false, reason: "Parent request not found" };
+    }
+    if (!isSuper && user.companyId && parentReq.companyId && parentReq.companyId !== user.companyId) {
+      return { ok: false, reason: "Cross-company chat write denied" };
+    }
+    const existingMsg = getDocument(collectionPath, docId);
+    if (existingMsg && !isAdmin && existingMsg.data?.senderId !== user.uid) {
+      return { ok: false, reason: "Cannot modify or delete another user's message" };
+    }
+    if (data && !existingMsg) {
+      data.senderId = user.uid;
+      if (parentReq.companyId) {
+        data.companyId = parentReq.companyId;
+      }
+    }
+  }
+
   return { ok: true };
 }
 

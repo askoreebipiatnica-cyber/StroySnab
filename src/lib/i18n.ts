@@ -501,6 +501,32 @@ export const RU_TO_EN_EXACT: Record<string, string> = {
   'Интерактивная карта Яндекс.Карты': 'Interactive Construction Sites Map',
   'Общий (СПб)': 'General (SPb)',
   'ОБЩИЙ (СПБ)': 'GENERAL (SPB)',
+
+  // Single-step approval, procurement claim vs invoice/KP, reassignment & chat
+  'Согласование': 'Approval',
+  'Согласование:': 'Approval:',
+  'Ожидает согласования': 'Pending approval',
+  'Счет / КП': 'Invoice / Quote',
+  'Загрузить счет / КП': 'Upload Invoice / Quote',
+  'Переназначить': 'Reassign',
+  'Переназначить ответственного': 'Reassign Owner',
+  'Снять ответственного и вернуть в «Согласовано»': 'Release owner and return to Approved',
+  'Назначить': 'Assign',
+  'Текущий': 'Current',
+  'Поиск сотрудника по имени или должности...': 'Search employee by name or position...',
+  'Комментарий к счету / КП (необязательно)': 'Comment for invoice / quote (optional)',
+  'Файл счета или коммерческого предложения': 'Invoice or commercial proposal file',
+  'Предпросмотр': 'Preview',
+  'Чат по заявке': 'Request Chat',
+  'Переписка, правки и фото с объекта': 'Messages, edits, and site photos',
+  'Сообщений пока нет': 'No messages yet',
+  'Напишите уточнение по заявке или прикрепите фото с объекта — переписка сохранится в истории, а коллеги получат уведомление.':
+    'Post a note or attach a site photo — the conversation stays in history and teammates are notified.',
+  'Написать сообщение...': 'Write a message...',
+  'Вчера': 'Yesterday',
+  'Вы': 'You',
+  'Развернуть окно чата': 'Expand chat window',
+  'Свернуть окно чата': 'Collapse chat window',
 };
 
 const PATTERN_REPLACEMENTS: Array<[RegExp, string]> = [
@@ -515,6 +541,7 @@ const PATTERN_REPLACEMENTS: Array<[RegExp, string]> = [
   [/^Найдено:\s*(\d+)$/i, 'Found: $1'],
   [/^Проект:\s*(.+)$/i, 'Project: $1'],
   [/^Подрядчик:\s*(.+)$/i, 'Contractor: $1'],
+  [/^В работе:\s*(.+)$/i, 'Assigned: $1'],
   [/^Сотрудники\s*\((\d+)\)$/i, 'Employees ($1)'],
   [/^ВИД:\s*(.+)$/i, 'VIEW: $1'],
   [/^СЕТКА\s+(\d+px)$/i, 'GRID $1'],

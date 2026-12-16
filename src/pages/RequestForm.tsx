@@ -40,7 +40,10 @@ import {
   Check,
   X,
   PackageCheck,
-  Package2
+  Package2,
+  Receipt,
+  UserCog,
+  ShieldCheck
 } from 'lucide-react';
 import { 
   useReactTable, 
@@ -56,6 +59,8 @@ import MaterialAutocompleteCell from '../components/MaterialAutocompleteCell';
 import PrintModal from '../components/PrintModal';
 import DeliveryModal from '../components/DeliveryModal';
 import ProcurementModal from '../components/ProcurementModal';
+import ReassignProcurementModal from '../components/ReassignProcurementModal';
+import RequestChatPanel from '../components/RequestChatPanel';
 
 interface TableItem {
   id: string;
@@ -78,6 +83,8 @@ interface Attachment {
   uploadedBy: string;
   uploadedById?: string;
   type?: string;
+  category?: string;
+  comment?: string;
 }
 
 interface AuditLog {
@@ -160,7 +167,11 @@ export default function RequestForm() {
   const [pdfAutoTrigger, setPdfAutoTrigger] = useState(false);
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
   const [procurementModalOpen, setProcurementModalOpen] = useState(false);
+  const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [procurementUserName, setProcurementUserName] = useState('');
+  const [procurementUserId, setProcurementUserId] = useState('');
+  const [approvedByName, setApprovedByName] = useState('');
+  const [requestCompanyId, setRequestCompanyId] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [authorName, setAuthorName] = useState('');
   const [authorId, setAuthorId] = useState('');
@@ -310,7 +321,16 @@ export default function RequestForm() {
         setAuthorName(reqData.authorName || '');
         setAuthorId(reqData.authorId || '');
         setCreatedAt(reqData.createdAt || '');
+        setRequestCompanyId(reqData.companyId || '');
         setProcurementUserName(reqData.procurementUserName || reqData.workingByName || '');
+        setProcurementUserId(reqData.workingById || reqData.procurementUserId || '');
+        setApprovedByName(
+          reqData.approvedByName ||
+            reqData.pmApproverName ||
+            reqData.adminApproverName ||
+            reqData.finalApproverName ||
+            ''
+        );
         
         if (reqData.projectId) {
           getDoc(doc(db, 'projects', reqData.projectId))
@@ -522,78 +542,18 @@ export default function RequestForm() {
 
     const isEligibleApprover = profile.isApprover || profile.role === 'admin' || profile.role === 'super_admin';
 
-    if (isNewStatus === 'approve_pm') {
+    if (isNewStatus === 'approved' || isNewStatus === 'approve_pm' || isNewStatus === 'approve_admin') {
       if (!isEligibleApprover) {
         toast.error('Недостаточно прав для согласования');
         setLoading(false);
         return;
       }
-      if (profile.role === 'super_admin') {
-        finalPmApproved = true;
-        finalAdminApproved = true;
-        finalPmApproverName = profile.fullName + ' (Super Admin)';
-        finalAdminApproverName = profile.fullName + ' (Super Admin)';
-        finalStatus = 'approved';
-        toast.success('Заявка полностью согласована Супер-администратором');
-      } else {
-        finalPmApproved = true;
-        finalPmApproverName = profile.fullName;
-        finalStatus = finalAdminApproved ? 'approved' : 'pending';
-        toast.success('Заявка согласована (Согласователь 1)');
-      }
-    } else if (isNewStatus === 'approve_admin') {
-      if (!isEligibleApprover) {
-        toast.error('Недостаточно прав для согласования');
-        setLoading(false);
-        return;
-      }
-      if (profile.role === 'super_admin') {
-        finalPmApproved = true;
-        finalAdminApproved = true;
-        finalPmApproverName = profile.fullName + ' (Super Admin)';
-        finalAdminApproverName = profile.fullName + ' (Super Admin)';
-        finalStatus = 'approved';
-        toast.success('Заявка полностью согласована Супер-администратором');
-      } else {
-        if (pmApproved && pmApproverName === profile.fullName) {
-           toast.error('Один человек не может согласовать заявку дважды');
-           setLoading(false);
-           return;
-        }
-        finalAdminApproved = true;
-        finalAdminApproverName = profile.fullName;
-        finalStatus = finalPmApproved ? 'approved' : 'pending';
-        toast.success('Заявка согласована (Согласователь 2)');
-      }
-    } else if (isNewStatus === 'approved') {
-      if (!isEligibleApprover) {
-        toast.error('Недостаточно прав для согласования');
-        setLoading(false);
-        return;
-      }
-      if (profile.role === 'super_admin') {
-        finalPmApproved = true;
-        finalPmApproverName = profile.fullName + ' (Super Admin)';
-        finalAdminApproved = true;
-        finalAdminApproverName = profile.fullName + ' (Super Admin)';
-        finalStatus = 'approved';
-        toast.success('Заявка согласована Супер-администратором');
-      } else if (!pmApproved) {
-        finalPmApproved = true;
-        finalPmApproverName = profile.fullName;
-        finalStatus = finalAdminApproved ? 'approved' : 'pending';
-        toast.success('Заявка согласована (Согласователь 1)');
-      } else if (!adminApproved) {
-        if (pmApproverName === profile.fullName) {
-          toast.error('Один человек не может согласовать заявку дважды');
-          setLoading(false);
-          return;
-        }
-        finalAdminApproved = true;
-        finalAdminApproverName = profile.fullName;
-        finalStatus = finalPmApproved ? 'approved' : 'pending';
-        toast.success('Заявка согласована (Согласователь 2)');
-      }
+      finalPmApproved = true;
+      finalAdminApproved = true;
+      finalPmApproverName = profile.fullName;
+      finalAdminApproverName = profile.fullName;
+      finalStatus = 'approved';
+      toast.success('Заявка согласована');
     } else if (isNewStatus === 'rejected') {
       if (!isEligibleApprover) {
         toast.error('Недостаточно прав для отклонения заявки');
@@ -649,6 +609,13 @@ export default function RequestForm() {
       pmApproverName: finalPmApproverName,
       adminApproved: finalAdminApproved,
       adminApproverName: finalAdminApproverName,
+      ...(finalStatus === 'approved' && (isNewStatus === 'approved' || isNewStatus === 'approve_pm' || isNewStatus === 'approve_admin')
+        ? {
+            approvedById: profile.uid,
+            approvedByName: profile.fullName,
+            approvedAt: new Date().toISOString(),
+          }
+        : {}),
       deliveryDate,
       comment,
       companyId: activeCompId,
@@ -1285,25 +1252,99 @@ export default function RequestForm() {
     </div>
   );
 
+  const isExistingRequest = Boolean(id && id !== 'new');
+  const isEligibleApprover = Boolean(
+    profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin'
+  );
+  const canManageProcurement = Boolean(
+    profile?.role === 'admin' ||
+      profile?.role === 'super_admin' ||
+      (procurementUserId && procurementUserId === profile?.uid)
+  );
+  const isRequestApproved = Boolean(approvedByName || pmApproved || adminApproved);
+  const displayApproverName = approvedByName || pmApproverName || adminApproverName || '';
+
+  const handleTakeInProcurement = async () => {
+    if (!id || id === 'new' || !profile) return;
+    try {
+      const nowIso = new Date().toISOString();
+      await updateDoc(doc(db, 'requests', id), {
+        status: 'working',
+        workingAt: nowIso,
+        updatedAt: nowIso,
+        procurementUserId: profile.uid,
+        procurementUserName: profile.fullName || profile.email || 'Снабженец',
+        procurementUserEmail: profile.email || '',
+        workingById: profile.uid,
+        workingByName: profile.fullName || profile.email || 'Снабженец',
+      });
+
+      await addDoc(collection(db, `requests/${id}/logs`), {
+        userId: profile.uid,
+        userName: profile.fullName || 'Снабженец',
+        action: 'в снабжение',
+        details: 'Заявка взята в работу снабжения',
+        createdAt: nowIso,
+      });
+
+      const effCompanyId = requestCompanyId || profile.companyId || '';
+      if (authorId && authorId !== profile.uid && effCompanyId) {
+        await createNotification({
+          userId: authorId,
+          companyId: effCompanyId,
+          type: 'status_change',
+          title: `Заявка №${requestNumber || ''} взята в работу`,
+          message: `Ответственный снабженец: ${profile.fullName || 'Сотрудник'}`,
+          link: `/requests/${id}`,
+        });
+      }
+
+      toast.success(`Заявка №${requestNumber || ''} взята вами в работу`);
+    } catch (err: any) {
+      toast.error('Ошибка при взятии в работу: ' + (err?.message || 'Неизвестная ошибка'));
+    }
+  };
+
+  const handleMarkOrdered = async () => {
+    if (!id || id === 'new' || !profile || !canManageProcurement) return;
+    try {
+      const nowIso = new Date().toISOString();
+      await updateDoc(doc(db, 'requests', id), {
+        status: 'ordered',
+        updatedAt: nowIso,
+      });
+      await addDoc(collection(db, `requests/${id}/logs`), {
+        userId: profile.uid,
+        userName: profile.fullName || 'Снабженец',
+        action: 'заказ',
+        details: 'Заявка отмечена как Заказано',
+        createdAt: nowIso,
+      });
+      toast.success('Заявка отмечена как Заказано');
+    } catch (err: any) {
+      toast.error('Ошибка: ' + (err?.message || 'Неизвестная ошибка'));
+    }
+  };
+
   return (
     <div className="space-y-6 pb-20 transition-colors">
       {/* Header Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <button onClick={() => navigate('/requests')} className="p-2 text-slate-500 hover:bg-white dark:hover:bg-slate-800 rounded-full transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-700">
+          <button onClick={() => navigate('/requests')} className="p-2 text-slate-500 hover:bg-white dark:hover:bg-slate-800 rounded-full transition-all border border-transparent hover:border-slate-200 dark:hover:border-slate-700 cursor-pointer">
             <ArrowLeft className="w-6 h-6" />
           </button>
           <div className="min-w-0">
             <h2 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight truncate">
-              {id && id !== 'new' ? `№ ${requestNumber}` : (requestNumber ? `№ ${requestNumber}` : 'Новая заявка')}
+              {isExistingRequest ? `№ ${requestNumber}` : (requestNumber ? `№ ${requestNumber}` : 'Новая заявка')}
             </h2>
-            <div className="flex items-center gap-2 mt-1">
+            <div className="flex items-center flex-wrap gap-2 mt-1">
               {canChangeStatus ? (
                 <select 
                   value={status} 
                   onChange={e => {
                     if (e.target.value === 'working') {
-                      setProcurementModalOpen(true);
+                      void handleTakeInProcurement();
                     } else {
                       handleSave(e.target.value);
                     }
@@ -1326,66 +1367,59 @@ export default function RequestForm() {
               {procurementUserName && (
                 <Link
                   to={`/users?search=${encodeURIComponent(procurementUserName)}`}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-sky-50 dark:bg-sky-950/20 text-sky-700 dark:text-sky-450 border border-sky-100 dark:border-sky-900 text-[10px] font-black uppercase tracking-widest leading-none rounded-full hover:underline hover:bg-sky-100 dark:hover:bg-sky-950/40 transition-all"
-                  title={`Посмотреть контакты снабженца: ${procurementUserName}`}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-sky-50 dark:bg-sky-950/30 text-sky-700 dark:text-sky-400 border border-sky-200 dark:border-sky-800 text-[10px] font-black uppercase tracking-wider leading-none rounded-full hover:underline hover:bg-sky-100 dark:hover:bg-sky-950/50 transition-all"
+                  title={`Ответственный снабженец: ${procurementUserName} (нажмите для контактов)`}
                 >
-                  Снабженец: {procurementUserName}
+                  В работе: {procurementUserName}
                 </Link>
               )}
             </div>
           </div>
         </div>
 
-        {/* Approval Dashboard */}
-        <div className="flex items-center justify-center p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 gap-4 md:gap-8 shadow-sm">
-          <div className="flex flex-col items-center gap-1.5">
-            <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none">Согласователь 1</span>
+        {/* Single-Step Approval Card */}
+        <div className="flex items-center justify-center p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 gap-3 shadow-sm">
+          <div className="flex flex-col items-center sm:items-start gap-1">
+            <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none">
+              Согласование
+            </span>
             <div className={cn(
                "flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all",
-               pmApproved 
-                 ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm shadow-emerald-500/10" 
-                 : "bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800 text-slate-300 dark:text-slate-600"
+               isRequestApproved
+                 ? "bg-emerald-50 dark:bg-emerald-900/10 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm shadow-emerald-500/10"
+                 : "bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800 text-slate-400 dark:text-slate-500"
             )}>
-              {pmApproved ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5 opacity-30" />}
-              <span className="text-xs font-bold">{pmApproved ? pmApproverName : 'Ожидает'}</span>
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="text-xs font-bold">
+                {isRequestApproved ? (displayApproverName || 'Согласовано') : 'Ожидает согласования'}
+              </span>
             </div>
-            {status === 'pending' && !pmApproved && (profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && (
-              <button 
-                onClick={() => handleSave('approve_pm')}
-                className="mt-1 text-[9px] bg-emerald-500 text-white px-3 py-1 rounded-lg font-black uppercase tracking-widest hover:bg-emerald-600 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all"
-              >
-                СОГЛАСОВАТЬ 1
-              </button>
-            )}
           </div>
-
-          <div className="w-px h-10 bg-slate-200 dark:bg-slate-800 hidden sm:block" />
-
-          <div className="flex flex-col items-center gap-1.5">
-            <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none">Согласователь 2</span>
-            <div className={cn(
-               "flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all",
-               adminApproved 
-                 ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 shadow-sm shadow-emerald-500/10" 
-                 : "bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800 text-slate-300 dark:text-slate-600"
-            )}>
-              {adminApproved ? <Check className="w-3.5 h-3.5" /> : <X className="w-3.5 h-3.5 opacity-30" />}
-              <span className="text-xs font-bold">{adminApproved ? adminApproverName : 'Ожидает'}</span>
+          {status === 'pending' && isEligibleApprover && (
+            <div className="flex items-center gap-1.5">
+              <button 
+                type="button"
+                onClick={() => handleSave('approved')}
+                className="text-[10px] bg-emerald-600 text-white px-3 py-2 rounded-xl font-black uppercase tracking-wider hover:bg-emerald-700 shadow-md shadow-emerald-600/20 active:scale-95 transition-all flex items-center gap-1 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Согласовать</span>
+              </button>
+              <button 
+                type="button"
+                onClick={() => handleSave('rejected')}
+                className="p-2 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:hover:bg-red-900/40 text-red-600 dark:text-red-400 rounded-xl active:scale-95 transition-all cursor-pointer"
+                title="Отклонить заявку"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            {status === 'pending' && !adminApproved && (profile?.isApprover || profile?.role === 'admin' || profile?.role === 'super_admin') && (
-              <button 
-                onClick={() => handleSave('approve_admin')}
-                className="mt-1 text-[9px] bg-emerald-500 text-white px-3 py-1 rounded-lg font-black uppercase tracking-widest hover:bg-emerald-600 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all"
-              >
-                СОГЛАСОВАТЬ 2
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center flex-wrap gap-2">
           <div className="flex items-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-1 shadow-sm">
-            <button onClick={handleExcelExport} className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all" title="Экспорт в Excel">
+            <button onClick={handleExcelExport} className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer" title="Экспорт в Excel">
               <Download className="w-5 h-5" />
             </button>
             <label className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer" title="Импорт из Excel">
@@ -1411,21 +1445,56 @@ export default function RequestForm() {
             </button>
           </div>
           <div className="w-px h-8 bg-slate-200 dark:bg-slate-800 mx-1 hidden md:block" />
-          <div className="flex items-center gap-2">
-            {(id && id !== 'new') && status === 'approved' && (profile?.role === 'admin' || profile?.role === 'super_admin') && (
+          <div className="flex items-center flex-wrap gap-2">
+            {isExistingRequest && status === 'approved' && (
               <button 
-                onClick={() => setProcurementModalOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition-all shadow-lg shadow-blue-600/20 font-bold cursor-pointer whitespace-nowrap"
+                type="button"
+                onClick={() => void handleTakeInProcurement()}
+                className="flex items-center gap-2 px-4 py-2.5 bg-sky-600 text-white rounded-xl hover:bg-sky-700 transition-all shadow-lg shadow-sky-600/20 font-bold text-sm cursor-pointer whitespace-nowrap active:scale-95"
                 title="Взять заявку в работу снабжения"
               >
                 <Package2 className="w-4 h-4" />
                 <span>В снабжение</span>
               </button>
             )}
-            {(id && id !== 'new') && (status === 'approved' || status === 'working' || status === 'ordered' || (profile?.role === 'super_admin' && status === 'pending')) && (
+            {isExistingRequest && (status === 'working' || status === 'ordered') && canManageProcurement && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setProcurementModalOpen(true)}
+                  className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/20 font-bold text-sm cursor-pointer whitespace-nowrap active:scale-95"
+                  title="Загрузить счет или КП"
+                >
+                  <Receipt className="w-4 h-4" />
+                  <span>Счет / КП</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReassignModalOpen(true)}
+                  className="flex items-center gap-1.5 px-3 py-2.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/30 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-xl transition-all font-bold text-sm cursor-pointer whitespace-nowrap active:scale-95"
+                  title="Переназначить ответственного"
+                >
+                  <UserCog className="w-4 h-4" />
+                  <span className="hidden sm:inline">Переназначить</span>
+                </button>
+              </>
+            )}
+            {isExistingRequest && status === 'working' && canManageProcurement && (
+              <button
+                type="button"
+                onClick={() => void handleMarkOrdered()}
+                className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-600/20 font-bold text-sm cursor-pointer whitespace-nowrap active:scale-95"
+                title="Отметить как Заказано"
+              >
+                <Download className="w-4 h-4 rotate-180" />
+                <span>Заказать</span>
+              </button>
+            )}
+            {isExistingRequest && (status === 'approved' || status === 'working' || status === 'ordered' || (profile?.role === 'super_admin' && status === 'pending')) && (
               <button 
+                type="button"
                 onClick={() => setDeliveryModalOpen(true)}
-                className="flex items-center gap-2 px-5 py-2.5 bg-sky-600 text-white rounded-xl hover:bg-sky-700 transition-all shadow-lg shadow-sky-600/20 font-bold cursor-pointer whitespace-nowrap"
+                className="flex items-center gap-2 px-4 py-2.5 bg-sky-600 text-white rounded-xl hover:bg-sky-700 transition-all shadow-lg shadow-sky-600/20 font-bold text-sm cursor-pointer whitespace-nowrap active:scale-95"
                 title="Доставлено (Подтвердить получение и загрузить УПД)"
               >
                 <PackageCheck className="w-4 h-4" />
@@ -1434,8 +1503,9 @@ export default function RequestForm() {
             )}
             {canEdit && (
               <button 
+                type="button"
                 onClick={() => handleSave()} 
-                className="flex items-center gap-2 px-5 py-2.5 bg-primary-900 text-white rounded-xl hover:opacity-90 transition-all shadow-lg shadow-primary-900/20 font-bold"
+                className="flex items-center gap-2 px-4 py-2.5 bg-primary-900 text-white rounded-xl hover:opacity-90 transition-all shadow-lg shadow-primary-900/20 font-bold text-sm cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 <span className="hidden sm:inline">Сохранить</span>
@@ -1443,18 +1513,21 @@ export default function RequestForm() {
             )}
             {status === 'draft' && (
               <button 
+                type="button"
                 onClick={() => handleSave('pending')} 
-                className="flex items-center gap-2 px-5 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/20 font-bold"
+                className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-600/20 font-bold text-sm cursor-pointer"
               >
                 <Check className="w-4 h-4" />
-                 <span className="hidden sm:inline">Отправить</span>
-                <span className="sm:hidden">Отправить</span>
+                <span>Отправить</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
+      {/* Main Content + Right-Side Request Chat Layout */}
+      <div className={cn(isExistingRequest ? 'flex flex-col xl:flex-row gap-6 items-start' : 'space-y-6')}>
+        <div className="flex-1 space-y-6 min-w-0 w-full">
       {/* Header Fields Card */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 bg-white dark:bg-slate-900 p-6 md:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl shadow-slate-200/20 dark:shadow-none transition-all">
         <div className="space-y-1.5">
@@ -1726,8 +1799,22 @@ export default function RequestForm() {
                         <FileText className="w-5 h-5 text-blue-500 dark:text-blue-400" />
                       </div>
                       <div className="overflow-hidden">
-                        <p className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate">{att.name}</p>
-                        <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase font-bold tracking-tighter">{((att.size || 0) / 1024).toFixed(1)} KB • {att.uploadedBy}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate">{att.name}</p>
+                          {att.category === 'bill' && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[9px] font-black uppercase shrink-0">
+                              Счет / КП
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-400 dark:text-slate-500 uppercase font-bold tracking-tighter">
+                          {((att.size || 0) / 1024).toFixed(1)} KB • {att.uploadedBy}
+                        </p>
+                        {att.comment && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {att.comment}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <button
@@ -1772,6 +1859,22 @@ export default function RequestForm() {
           </div>
         </div>
       </div>
+        </div>
+
+        {/* Right-Side Real-Time Per-Request Chat Panel */}
+        {isExistingRequest && id && (
+          <RequestChatPanel
+            requestId={id}
+            requestNumber={requestNumber}
+            requestTitle={title}
+            companyId={requestCompanyId || profile?.companyId}
+            authorId={authorId}
+            assigneeId={procurementUserId}
+            profile={profile}
+            className="xl:sticky xl:top-4"
+          />
+        )}
+      </div>
 
       {/* Suppliers Logic Datalist */}
       <datalist id="suppliers-list">
@@ -1803,7 +1906,7 @@ export default function RequestForm() {
         triggerDownloadOnOpen={pdfAutoTrigger}
       />
 
-      {id && id !== 'new' && (
+      {isExistingRequest && id && (
         <DeliveryModal
           isOpen={deliveryModalOpen}
           onClose={() => setDeliveryModalOpen(false)}
@@ -1813,11 +1916,42 @@ export default function RequestForm() {
         />
       )}
 
-      {id && id !== 'new' && (
+      {isExistingRequest && id && (
         <ProcurementModal
           isOpen={procurementModalOpen}
           onClose={() => setProcurementModalOpen(false)}
-          request={{ id, status }}
+          request={{
+            id,
+            status,
+            number: requestNumber,
+            title,
+            authorId,
+            companyId: requestCompanyId || profile?.companyId,
+            workingById: procurementUserId,
+            workingByName: procurementUserName,
+            procurementUserId,
+            procurementUserName,
+          }}
+          profile={profile}
+        />
+      )}
+
+      {isExistingRequest && id && (
+        <ReassignProcurementModal
+          isOpen={reassignModalOpen}
+          onClose={() => setReassignModalOpen(false)}
+          request={{
+            id,
+            status,
+            number: requestNumber,
+            title,
+            authorId,
+            companyId: requestCompanyId || profile?.companyId,
+            workingById: procurementUserId,
+            workingByName: procurementUserName,
+            procurementUserId,
+            procurementUserName,
+          }}
           profile={profile}
         />
       )}
