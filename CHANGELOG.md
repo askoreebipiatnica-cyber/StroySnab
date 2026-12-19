@@ -2,6 +2,33 @@
 
 All notable changes to **Snab-Expert (StroySnab)** are documented in this file.
 
+## [2.1.0] - 2026-12-18
+
+### Added
+- **Per-Request Real-Time Chat Panel (`RequestChatPanel`)**:
+  - Dedicated right-side discussion panel directly inside every opened request page for field-to-procurement coordination without cluttering the main requests table.
+  - Supports text messages, photo/document attachments with fullscreen lightbox preview, live Server-Sent Events (SSE) delivery, and instant notification bell alerts to request participants.
+  - Compact default height tailored for 16-inch laptop displays, smooth mouse drag-resizing (bottom-right corner and left edge), one-click expand/collapse toggle, and saved window size preference in `localStorage`.
+- **Smart Excel Import (`.xlsx`, `.xls`, `.csv`) & Conditional Mapping Modal**:
+  - Automatic table header row detection (scans past multi-row document title headers above the table).
+  - Synonym matching across Russian and English column names (*Наименование*, *Наименование ТМЦ*, *Материал*, *Номенклатура*, *Ед. изм.*, *Кол-во*, *Артикул*, *Поставщик*, *Примечание*, etc.), European decimal/thousands parsing (`1 250,5`), and automatic filtering of empty or summary rows (*Итого*, *Всего*).
+  - Zero-friction 1-click import when the request table is empty and the material column is detected; opens an interactive **Column Mapping & 5-Row Live Preview** modal with a **Replace / Append** mode switcher only when the material column cannot be confidently identified or when the request already contains items.
+- **Styled Printable Request Template (`Шаблон_заявки.xlsx`)**:
+  - Added a **Download Request Template** (`Скачать шаблон заявки`) button in the Requests list header powered by lazy-loaded `exceljs`.
+  - Generates a finished `.xlsx` blank with crisp grid borders across 25 numbered input rows, frozen dark header row, full text wrapping (`wrapText: true`) with auto-calculated row heights so demo examples never clip, unit dropdown validation, and a formatted **Инструкция** guide tab.
+- **Procurement Ownership Reassignment & Split Invoice Upload**:
+  - Separated claiming a request (**В снабжение**) from uploading invoices/commercial proposals (**Счет / КП**) and transferring ownership (**Переназначить**).
+  - Enforced strict client-side and server-side access checks so only the assigned procurement specialist or an admin can upload invoices/quotes or reassign the request.
+
+### Changed
+- **Single-Step Request Approval**: Simplified approval so a single authorized approver is sufficient to approve a request (`pending` → `approved` → `working` → `ordered` → `delivered`), displaying the approver's name directly on the request badge and table.
+- **Immediate Claim on «В снабжение»**: Clicking **В снабжение** now immediately assigns the request to the current specialist without opening an upload modal, making the responsible person's name immediately visible to directors, foremen, and teammates.
+- Bumped application version to `2.1.0` and updated bilingual documentation (`README.md`, `README.ru.md`, `RELEASE_NOTES.md`, `DEPLOY.md`, `DEPLOY.ru.md`).
+
+### Fixed
+- **Clipped Action Buttons & Status Badge Overflow in Requests Table**: Widened the Status (`170px` with `truncate`) and Actions (`250px`) columns and increased dynamic virtualized row heights so all action buttons remain completely visible without clipping on desktop and mobile.
+- **Yandex Maps Geocoding `scriptError` Fallback**: Added automatic silent fallback to OpenStreetMap Nominatim in both `ProjectMap` and `Projects` when `ymaps.geocode` rejects without an API key, eliminating console errors.
+
 ## [2.0.0] - 2026-12-15
 
 ### Added

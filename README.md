@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./src/assets/images/snab_expert_banner_clean_1797371340637.jpg" alt="Snab-Expert v2.0 — Construction Supply & Procurement Platform" width="900" />
+<img src="./src/assets/images/snab_expert_banner_clean_1797371340637.jpg" alt="Snab-Expert v2.1 — Construction Supply & Procurement Platform" width="900" />
 
 <br />
 <br />
@@ -22,7 +22,7 @@
 
 <!-- Release & Stack Badges -->
 <p>
-  <img src="https://img.shields.io/badge/Release-v2.0.0-f59e0b?style=flat-square" alt="Release v2.0.0" />
+  <img src="https://img.shields.io/badge/Release-v2.1.0-f59e0b?style=flat-square" alt="Release v2.1.0" />
   <img src="https://img.shields.io/badge/Database-100%25_Local_SQLite-10b981?style=flat-square" alt="100% Local SQLite" />
   <img src="https://img.shields.io/badge/Cloud_Fees-Zero-0ea5e9?style=flat-square" alt="Zero Cloud Fees" />
   <img src="https://img.shields.io/badge/UI_Themes-7_Workspaces-38bdf8?style=flat-square" alt="7 UI Themes" />
@@ -48,12 +48,13 @@
 
 ---
 
-## ✨ What's New in v2.0.0
+## ✨ What's New in v2.1.0
 
-- **100% Autonomous Self-Hosting (Zero Firebase / Zero Cloud Quotas)**: Completely migrated off cloud Firebase to a built-in **Node.js 22 SQLite** engine (`WAL` mode), server-side `scrypt` authentication, local attachment storage (`./data/uploads`), and real-time **Server-Sent Events (SSE)**. Deploy anywhere with zero external DB servers and zero monthly API fees.
-- **Full Bilingual Interface (`EN` / `RU`)**: Instant, lossless language switching directly in the header/taskbar across all 7 workspaces and in **Settings** (defaults to English, 1-click switch to Russian).
-- **7 Structural Workspace Themes**: Not simple palette swaps — each theme transforms layout geometry, navigation menus, typography, wallpapers, textures, cards, and buttons across both Light and Dark modes.
-- **Turnkey Server Packaging**: Ready-to-run `docker-compose.yml`, Node 22 `Dockerfile`, 1-click Windows `start-app.bat`, and complete deployment configs in [DEPLOY.md](./DEPLOY.md).
+- **Single-Step Approval & Clear Procurement Ownership**: Requests now require just **1 authorized approver** (instant approver badge), while clicking **To Procurement** immediately claims the request and displays the assigned specialist across the table and card. Uploading invoices/quotes (**Invoice / Quote**) and transferring ownership (**Reassign**) are separate buttons restricted to the assigned owner and administrators.
+- **Per-Request Real-Time Chat**: Built-in right-side discussion panel inside every request card with text messages, photo/document attachments (fullscreen lightbox preview), live SSE sync, notification bell alerts, mouse drag-resizing (corner + edge), expand/collapse toggle, and saved window dimensions.
+- **Smart Excel Import & Styled Printable Request Template**: Automatically detects table headers even beneath multi-row document banners, recognizes Russian/English column synonyms, parses comma/space numbers, filters summary rows (`Total` / `Итого`), and opens a column-mapping + 5-row live preview modal with **Replace / Append** modes only when needed. Includes a 1-click **Download Request Template** button generating a bordered, wrapped, print-ready `.xlsx` blank with unit dropdowns and an instruction sheet.
+- **UI Ergonomics & Geocoding Resilience**: Widened Requests table Status/Actions columns and dynamic row heights so all buttons stay visible without clipping; added automatic silent fallback to OpenStreetMap Nominatim when Yandex Maps geocoder has no API key.
+- **Built on the 100% Autonomous v2.0.0 Core**: Zero Firebase, built-in **Node.js 22 SQLite (`WAL`)**, server-side `scrypt` auth, local file storage, 7 structural workspace themes (Light & Dark), instant `EN / RU` toggle, and turnkey Docker / Linux VPS / Windows deployment ([DEPLOY.md](./DEPLOY.md)).
 
 ---
 
@@ -78,10 +79,11 @@
 - Interactive construction site map displaying active project coordinates, live on-site weather forecasts, and currency exchange rates.
 - Spending breakdown charts and delivery trends powered by `recharts`.
 
-### 📝 Procurement Requests & Multi-Stage Approval
-- Structured workflow: `pending` → `pm_approved` → `admin_approved` → `working` → `delivered` (or `rejected` with mandatory reason).
-- Spreadsheet-style material item tables with quantities, units, pricing, automatic totals, and local file uploads (invoices, waybills, defect reports).
-- Immutable **Audit Trail** recording timestamps, authors, actions, and before/after field diffs.
+### 📝 Procurement Requests, Single-Step Approval & Built-In Chat
+- Streamlined workflow: `pending` → `approved` (1 approver) → `working` (claimed by a visible procurement specialist) → `ordered` → `delivered` (or `rejected` with mandatory reason).
+- Dedicated **Invoice / Quote** upload and **Reassign Owner** actions strictly scoped to the assigned specialist and administrators (enforced client-side and server-side).
+- **Per-Request Real-Time Chat**: Right-side resizable chat drawer inside every request for site-to-procurement messaging, photo/PDF attachments with lightbox viewer, and bell notifications.
+- Spreadsheet-style material tables with **Smart Excel Import (`.xlsx`, `.xls`, `.csv`)**, **Download Request Template (`Шаблон_заявки.xlsx`)**, local file uploads, and an immutable **Audit Trail**.
 
 ### 🏗️ Projects & Budgets
 - Site catalog with addresses, geocoordinates, project managers, and delivery timelines.
@@ -121,8 +123,8 @@
 1. **Single-Node SQLite Scaling**: Built-in SQLite (WAL mode) easily handles typical construction companies (tens to hundreds of active users on one server), but horizontal multi-server clustering would require migrating to PostgreSQL.
 2. **Self-Managed Operations**: Because there is no cloud vendor, your team is responsible for server uptime, periodic `./data/` backups, and HTTPS renewal (automated in [DEPLOY.md](./DEPLOY.md) via Certbot).
 3. **SMS & SMTP Need External Providers for Live Delivery**: The backend includes rate-limited email/SMS hooks and simulated logs; sending real carrier SMS or external emails requires wiring your own SMTP credentials or commercial SMS gateway.
-4. **Regional Defaults for Maps & Currency**: Interactive maps use Yandex Maps API and FX widgets default to CBR/RUB — international teams outside CIS may prefer swapping in Google Maps/Mapbox and local currency feeds.
-5. **Heavier First-Load Bundle**: Bundling `xlsx`, `jspdf`, `html2canvas`, `recharts`, and high-resolution workspace wallpapers increases initial load size (cached automatically on repeat visits via PWA).
+4. **Regional Defaults for Maps & Currency**: Interactive maps use Yandex Maps API (with automatic OpenStreetMap Nominatim geocoding fallback) and FX widgets default to CBR/RUB — international teams outside CIS may prefer swapping in Google Maps/Mapbox and local currency feeds.
+5. **Heavier First-Load Bundle**: Bundling `xlsx`, `jspdf`, `html2canvas`, `recharts`, and high-resolution workspace wallpapers increases initial load size (`exceljs` template generation is lazy-loaded on demand; repeat visits are cached via PWA).
 6. **Hybrid Translation Layer**: All navigation chrome, themes, Settings, and curated UI terminology switch seamlessly between English and Russian, while user-entered database records remain in the language typed by users.
 
 ---
@@ -195,4 +197,5 @@ NODE_ENV=production npm start
 ## 📄 Release Notes & Extended Docs
 
 - Full Deployment & Nginx/HTTPS Configs: [DEPLOY.md](./DEPLOY.md) | [DEPLOY.ru.md](./DEPLOY.ru.md)
-- Release History (`v2.0.0`): [CHANGELOG.md](./CHANGELOG.md)
+- GitHub Release Notes (`v2.1.0`, EN + RU): [RELEASE_NOTES.md](./RELEASE_NOTES.md)
+- Release History (`v2.1.0`): [CHANGELOG.md](./CHANGELOG.md)

@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>🚀 Snab-Expert v2.0 — Self-Hosted Installation & Deployment Guide</h1>
+<h1>🚀 Snab-Expert v2.1 — Self-Hosted Installation & Deployment Guide</h1>
 
 <p>
   <a href="./DEPLOY.md">
