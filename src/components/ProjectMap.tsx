@@ -98,42 +98,66 @@ export default function ProjectMap({ projects, selectedProjectId: parentSelected
         const proj = stillMissing[i];
         if (!proj.address || proj.address === 'Адрес не указан') continue;
 
-        try {
-          if (ymapsReady && ymaps && ymaps.geocode) {
-            // NATIVE YANDEX GEOPROCESSING
+        let resolvedCoords: { lat: number; lng: number } | null = null;
+
+        // 1. Try native Yandex geocoder first (may reject with scriptError if no API key is configured)
+        if (ymapsReady && ymaps && ymaps.geocode) {
+          try {
             const res = await ymaps.geocode(proj.address);
-            const firstGeoObject = res.geoObjects.get(0);
+            const firstGeoObject = res?.geoObjects?.get?.(0);
             if (firstGeoObject) {
-              const coords = firstGeoObject.geometry.getCoordinates(); // Returns [lat, lng]
-              if (active && coords && coords.length === 2) {
+              const coords = firstGeoObject.geometry.getCoordinates();
+              if (coords && coords.length === 2) {
                 const lat = parseFloat(coords[0]);
                 const lng = parseFloat(coords[1]);
-                cache[proj.id] = { lat, lng };
-                localStorage.setItem(cacheKey, JSON.stringify(cache));
-
-                setResolvedProjects(prev => prev.map(p => p.id === proj.id ? { ...p, lat, lng, isResolvedOnTheFly: true } : p));
+                if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+                  resolvedCoords = { lat, lng };
+                }
               }
             }
-          } else {
-            // FALLBACK TO OSM NOMINATIM WHEN YANDEX IS STILL BOOTING
-            await new Promise(resolve => setTimeout(resolve, 900));
+          } catch {
+            // Silently fall back to OSM Nominatim below
+          }
+        }
+
+        // 2. Fallback to OpenStreetMap Nominatim if Yandex geocoder was unavailable or failed
+        if (!resolvedCoords && active) {
+          try {
+            if (i > 0) {
+              await new Promise(resolve => setTimeout(resolve, 900));
+            }
             if (!active) return;
 
-            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(proj.address)}&limit=1`, {
-              headers: { 'Accept-Language': 'ru' }
-            });
-            const data = await res.json();
-            if (active && data && data.length > 0) {
-              const lat = parseFloat(data[0].lat);
-              const lng = parseFloat(data[0].lon);
-              cache[proj.id] = { lat, lng };
-              localStorage.setItem(cacheKey, JSON.stringify(cache));
-
-              setResolvedProjects(prev => prev.map(p => p.id === proj.id ? { ...p, lat, lng, isResolvedOnTheFly: true } : p));
+            const res = await fetch(
+              `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(proj.address)}&limit=1`,
+              { headers: { 'Accept-Language': 'ru' } }
+            );
+            if (res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data) && data.length > 0) {
+                const lat = parseFloat(data[0].lat);
+                const lng = parseFloat(data[0].lon);
+                if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+                  resolvedCoords = { lat, lng };
+                }
+              }
             }
+          } catch {
+            // Network/offline fallback: leave coordinates unset without throwing console errors
           }
-        } catch (err) {
-          console.error(`Failed to geocode ${proj.name} on the fly:`, err);
+        }
+
+        if (active && resolvedCoords) {
+          cache[proj.id] = resolvedCoords;
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify(cache));
+          } catch {
+            // Ignore localStorage quota errors
+          }
+          const { lat, lng } = resolvedCoords;
+          setResolvedProjects(prev =>
+            prev.map(p => (p.id === proj.id ? { ...p, lat, lng, isResolvedOnTheFly: true } : p))
+          );
         }
       }
     };

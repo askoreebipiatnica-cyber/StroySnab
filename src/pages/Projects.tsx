@@ -266,56 +266,46 @@ export default function Projects() {
     try {
       const ymaps = (window as any).ymaps;
       if (ymaps && ymaps.geocode) {
-        const res = await ymaps.geocode(projectAddress);
-        const firstGeoObject = res.geoObjects.get(0);
-        if (firstGeoObject) {
-          const coords = firstGeoObject.geometry.getCoordinates();
-          if (coords && coords.length === 2) {
-            const lat = parseFloat(coords[0]);
-            const lng = parseFloat(coords[1]);
-            setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-            toast.success(`Координаты определены через Яндекс: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-            setIsGeocoding(false);
-            return;
+        try {
+          const res = await ymaps.geocode(projectAddress);
+          const firstGeoObject = res?.geoObjects?.get?.(0);
+          if (firstGeoObject) {
+            const coords = firstGeoObject.geometry.getCoordinates();
+            if (coords && coords.length === 2) {
+              const lat = parseFloat(coords[0]);
+              const lng = parseFloat(coords[1]);
+              if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+                setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+                toast.success(`Координаты определены через Яндекс: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+                return;
+              }
+            }
           }
+        } catch {
+          // Silently fall back to OSM Nominatim
         }
       }
 
       // Fallback to OSM Nominatim
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(projectAddress)}&limit=1`, {
-        headers: {
-          'Accept-Language': 'ru'
-        }
-      });
-      const data = await res.json();
-      if (data && data.length > 0) {
-        const lat = parseFloat(data[0].lat);
-        const lng = parseFloat(data[0].lon);
-        setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-        toast.success(`Координаты определены: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-      } else {
-        toast.error('Адрес не найден. Введите координаты вручную.');
-      }
-    } catch (err: any) {
-      console.error("Yandex geocoding failed, trying OSM Nominatim fallback:", err);
-      try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(projectAddress)}&limit=1`, {
-          headers: {
-            'Accept-Language': 'ru'
-          }
-        });
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(projectAddress)}&limit=1`,
+        { headers: { 'Accept-Language': 'ru' } }
+      );
+      if (res.ok) {
         const data = await res.json();
-        if (data && data.length > 0) {
+        if (Array.isArray(data) && data.length > 0) {
           const lat = parseFloat(data[0].lat);
           const lng = parseFloat(data[0].lon);
-          setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-          toast.success(`Координаты определены: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-        } else {
-          toast.error('Адрес не найден. Введите координаты вручную.');
+          if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+            setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+            toast.success(`Координаты определены: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
+            return;
+          }
         }
-      } catch (err2) {
-        toast.error('Ошибка геокодирования. Введите координаты вручную.');
       }
+      toast.error('Адрес не найден. Введите координаты вручную.');
+    } catch {
+      toast.error('Ошибка геокодирования. Введите координаты вручную.');
     } finally {
       setIsGeocoding(false);
     }

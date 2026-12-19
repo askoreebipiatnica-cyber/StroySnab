@@ -41,9 +41,11 @@ import {
   SlidersHorizontal,
   Layers,
   Receipt,
-  UserCog
+  UserCog,
+  FileSpreadsheet
 } from 'lucide-react';
 import { formatDate, cn, sanitizeSpreadsheetCell } from '../lib/utils';
+import { downloadRequestTemplate } from '../lib/excelImport';
 import { createNotification } from '../lib/notifications';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'motion/react';
@@ -1115,10 +1117,27 @@ export default function Requests() {
           <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Заявки</h2>
           <p className="text-slate-500 dark:text-slate-400">Управление и отслеживание заявок на поставку.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await downloadRequestTemplate();
+                toast.success('Шаблон заявки скачан (Шаблон_заявки.xlsx)');
+              } catch (err) {
+                console.error('Template download failed:', err);
+                toast.error('Не удалось сформировать шаблон заявки');
+              }
+            }}
+            className="flex items-center gap-2 px-4 py-2 border border-emerald-200 dark:border-emerald-800/60 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40 transition-colors font-medium text-emerald-700 dark:text-emerald-300 cursor-pointer"
+            title="Скачать Excel-шаблон заявки для заполнения офлайн и последующего импорта"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Скачать шаблон заявки
+          </button>
           <button 
             onClick={exportToExcel}
-            className="flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors font-medium text-slate-600 dark:text-slate-400"
+            className="flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors font-medium text-slate-600 dark:text-slate-400 cursor-pointer"
           >
             <Download className="w-4 h-4" />
             Экспорт

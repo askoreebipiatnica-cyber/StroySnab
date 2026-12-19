@@ -61,6 +61,13 @@ import DeliveryModal from '../components/DeliveryModal';
 import ProcurementModal from '../components/ProcurementModal';
 import ReassignProcurementModal from '../components/ReassignProcurementModal';
 import RequestChatPanel from '../components/RequestChatPanel';
+import ExcelImportModal, { type ExcelImportMode } from '../components/ExcelImportModal';
+import {
+  parseExcelWorkbook,
+  buildImportedRows,
+  type ParsedExcelSheet,
+  type ImportedRequestRow,
+} from '../lib/excelImport';
 
 interface TableItem {
   id: string;
@@ -168,6 +175,8 @@ export default function RequestForm() {
   const [deliveryModalOpen, setDeliveryModalOpen] = useState(false);
   const [procurementModalOpen, setProcurementModalOpen] = useState(false);
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
+  const [excelImportModalOpen, setExcelImportModalOpen] = useState(false);
+  const [parsedExcelSheet, setParsedExcelSheet] = useState<ParsedExcelSheet | null>(null);
   const [procurementUserName, setProcurementUserName] = useState('');
   const [procurementUserId, setProcurementUserId] = useState('');
   const [approvedByName, setApprovedByName] = useState('');
@@ -816,36 +825,102 @@ export default function RequestForm() {
     }
   };
 
-  const handleExcelImport = (e: any) => {
-    const file = e.target.files[0];
-    const reader = new FileReader();
-    reader.onload = (event: any) => {
-      const bstr = event.target.result;
-      const wb = XLSX.read(bstr, { type: 'binary' });
-      const wsname = wb.SheetNames[0];
-      const ws = wb.Sheets[wsname];
-      const items = XLSX.utils.sheet_to_json(ws);
-      
-      const newItems: TableItem[] = items.map((item: any, i) => {
-        const qty = parseFloat(item['Кол-во']) || 0;
-        return {
+  const filledExistingRows = useMemo(
+    () =>
+      data.filter(
+        (r) =>
+          r.materialName.trim() !== '' ||
+          Number(r.quantity) > 0 ||
+          r.note.trim() !== '' ||
+          r.article.trim() !== '' ||
+          r.supplierName.trim() !== ''
+      ),
+    [data]
+  );
+
+  const applyImportedRows = useCallback(
+    (rows: ImportedRequestRow[], mode: ExcelImportMode) => {
+      if (rows.length === 0) {
+        toast.error('В файле не найдено позиций с заполненным наименованием');
+        return;
+      }
+
+      const toTableItems = (list: ImportedRequestRow[], startIdx: number): TableItem[] =>
+        list.map((row, i) => ({
           id: crypto.randomUUID(),
-          index: i + 1,
-          materialName: item['Наименование материала'] || '',
-          unit: item['Ед. изм.'] || 'шт',
-          quantity: qty,
-          supplierName: item['Поставщик'] || '',
-          article: item['Артикул'] || '',
-          note: item['Примечание'] || ''
-        };
-      });
-      
-      if (newItems.length > 0) {
-        setData(newItems);
-        toast.success('Загружено строк: ' + newItems.length);
+          index: startIdx + i + 1,
+          materialName: row.materialName,
+          unit: row.unit || 'шт',
+          quantity: row.quantity,
+          supplierName: row.supplierName,
+          article: row.article,
+          note: row.note,
+        }));
+
+      if (mode === 'append' && filledExistingRows.length > 0) {
+        const reindexedExisting = filledExistingRows.map((row, idx) => ({
+          ...row,
+          index: idx + 1,
+        }));
+        const appended = toTableItems(rows, reindexedExisting.length);
+        setData([...reindexedExisting, ...appended]);
+        toast.success(`Добавлено позиций из Excel: ${rows.length}`);
+      } else {
+        setData(toTableItems(rows, 0));
+        toast.success(`Загружено позиций из Excel: ${rows.length}`);
+      }
+    },
+    [filledExistingRows]
+  );
+
+  const handleExcelImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    // Reset input so re-selecting the same file works immediately
+    e.target.value = '';
+    if (!file) return;
+
+    if (!canEdit) {
+      toast.error('Редактирование позиций недоступно в текущем статусе заявки');
+      return;
+    }
+
+    const MAX_EXCEL_SIZE_BYTES = 15 * 1024 * 1024;
+    if (file.size > MAX_EXCEL_SIZE_BYTES) {
+      toast.error('Файл слишком большой (максимум 15 МБ)');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const buffer = event.target?.result;
+        if (!(buffer instanceof ArrayBuffer)) {
+          toast.error('Не удалось прочитать файл Excel');
+          return;
+        }
+
+        const parsed = parseExcelWorkbook(buffer, file.name);
+        const hasExisting = filledExistingRows.length > 0;
+
+        if (parsed.confidence.materialNameDetected && !hasExisting) {
+          const rows = buildImportedRows(parsed, parsed.mapping);
+          if (rows.length > 0) {
+            applyImportedRows(rows, 'replace');
+            return;
+          }
+        }
+
+        setParsedExcelSheet(parsed);
+        setExcelImportModalOpen(true);
+      } catch (err: any) {
+        console.error('Excel import failed:', err);
+        toast.error(err?.message || 'Ошибка чтения файла Excel. Проверьте формат (.xlsx, .xls, .csv).');
       }
     };
-    reader.readAsBinaryString(file);
+    reader.onerror = () => {
+      toast.error('Ошибка чтения файла с диска');
+    };
+    reader.readAsArrayBuffer(file);
   };
 
   const handleExcelExport = () => {
@@ -1424,7 +1499,7 @@ export default function RequestForm() {
             </button>
             <label className="p-2 text-slate-500 dark:text-slate-400 hover:text-primary-600 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer" title="Импорт из Excel">
               <Upload className="w-5 h-5" />
-              <input type="file" accept=".xlsx,.xls" onChange={handleExcelImport} className="hidden" />
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={handleExcelImport} className="hidden" />
             </label>
             <button 
               onClick={() => {
@@ -1955,6 +2030,18 @@ export default function RequestForm() {
           profile={profile}
         />
       )}
+
+      <ExcelImportModal
+        isOpen={excelImportModalOpen}
+        onClose={() => {
+          setExcelImportModalOpen(false);
+          setParsedExcelSheet(null);
+        }}
+        sheet={parsedExcelSheet}
+        hasExistingRows={filledExistingRows.length > 0}
+        existingRowCount={filledExistingRows.length}
+        onConfirm={applyImportedRows}
+      />
     </div>
   );
 }

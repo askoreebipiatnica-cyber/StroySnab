@@ -527,6 +527,22 @@ export const RU_TO_EN_EXACT: Record<string, string> = {
   'Вы': 'You',
   'Развернуть окно чата': 'Expand chat window',
   'Свернуть окно чата': 'Collapse chat window',
+
+  // Smart Excel import modal
+  'Наименование материала': 'Material Name',
+  'Сопоставление колонок файла': 'File Column Mapping',
+  'Добавить в конец списка': 'Append to List',
+  'Сохранить текущие позиции и дописать новые': 'Keep current rows and append new ones',
+  'Заменить текущие позиции': 'Replace Current Rows',
+  'Очистить таблицу и загрузить строки из файла': 'Clear table and load rows from file',
+  '— Не импортировать —': '— Do not import —',
+  'Предпросмотр (первые 5 строк)': 'Preview (first 5 rows)',
+  'Не удалось автоматически определить колонку «Наименование материала» в этом файле. Выберите нужную колонку в списке ниже — предпросмотр обновится сразу.':
+    'Could not automatically detect the "Material Name" column in this file. Pick the right column below — the preview updates immediately.',
+  'Выберите колонку «Наименование материала», чтобы увидеть предпросмотр':
+    'Select the "Material Name" column to see the preview',
+  'Не найдено строк с заполненным наименованием': 'No rows found with a filled material name',
+  'Скачать шаблон заявки': 'Download Request Template',
 };
 
 const PATTERN_REPLACEMENTS: Array<[RegExp, string]> = [
@@ -543,6 +559,9 @@ const PATTERN_REPLACEMENTS: Array<[RegExp, string]> = [
   [/^Подрядчик:\s*(.+)$/i, 'Contractor: $1'],
   [/^В работе:\s*(.+)$/i, 'Assigned: $1'],
   [/^Сотрудники\s*\((\d+)\)$/i, 'Employees ($1)'],
+  [/^Всего к загрузке:\s*(\d+)$/i, 'Total to import: $1'],
+  [/^Импортировать\s*\((\d+)\)$/i, 'Import ($1)'],
+  [/^В заявке уже есть позиции\s*\((\d+)\)\s*—\s*как выполнить импорт\?$/i, 'Request already has items ($1) — how should we import?'],
   [/^ВИД:\s*(.+)$/i, 'VIEW: $1'],
   [/^СЕТКА\s+(\d+px)$/i, 'GRID $1'],
   [/^М\s+1:100$/i, 'SCALE 1:100'],
