@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   X,
@@ -7,6 +7,7 @@ import {
   Camera,
   FileText,
   Receipt,
+  Coins,
 } from 'lucide-react';
 import {
   db,
@@ -22,6 +23,7 @@ import {
 import { createNotification } from '../lib/notifications';
 import { toast } from 'react-hot-toast';
 import { cn, isAllowedUploadFile, SAFE_FILE_ACCEPT } from '../lib/utils';
+import { canProfileViewBudget, parseBudgetAmount } from '../lib/budget';
 
 interface ProcurementModalProps {
   isOpen: boolean;
@@ -37,18 +39,31 @@ interface ProcurementModalProps {
     workingByName?: string;
     procurementUserId?: string;
     procurementUserName?: string;
+    totalCost?: number;
   };
   profile: any;
   onSuccess?: () => void;
 }
 
 export default function ProcurementModal({ isOpen, onClose, request, profile, onSuccess }: ProcurementModalProps) {
+  const canViewBudget = canProfileViewBudget(profile);
   const [loading, setLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [docComment, setDocComment] = useState('');
+  const [costInput, setCostInput] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setCostInput(
+        canViewBudget && request?.totalCost !== undefined && request?.totalCost !== null
+          ? String(request.totalCost)
+          : ''
+      );
+    }
+  }, [isOpen, request?.id, request?.totalCost, canViewBudget]);
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -133,11 +148,22 @@ export default function ProcurementModal({ isOpen, onClose, request, profile, on
         category: 'bill',
       });
 
-      // Touch request updatedAt (preserve existing assignee and status)
-      await updateDoc(doc(db, 'requests', request.id), {
+      // Touch request updatedAt (preserve existing assignee, status, and save optional totalCost for budget-authorized callers)
+      const updatePayload: Record<string, any> = {
         updatedAt: nowIso,
         hasBillAttachment: true,
-      });
+      };
+      if (canViewBudget) {
+        const trimmedCost = costInput.trim();
+        if (trimmedCost !== '') {
+          const parsedCost = parseBudgetAmount(trimmedCost);
+          if (parsedCost !== null) {
+            updatePayload.totalCost = parsedCost;
+          }
+        }
+      }
+
+      await updateDoc(doc(db, 'requests', request.id), updatePayload);
 
       // Audit log
       const detailsText = docComment.trim()
@@ -337,6 +363,25 @@ export default function ProcurementModal({ isOpen, onClose, request, profile, on
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {/* Confidential Invoice Amount (only visible to budget-authorized users) */}
+                {canViewBudget && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5">
+                      <Coins className="w-3.5 h-3.5 text-amber-500" />
+                      Сумма по счёту / КП (₽)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={costInput}
+                      onChange={(e) => setCostInput(e.target.value)}
+                      placeholder="Напр.: 145000 (для контроля сметы)"
+                      className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono font-bold tabular-nums text-slate-900 dark:text-white outline-none focus:border-sky-500 transition-colors"
+                    />
+                  </div>
+                )}
 
                 {/* Optional comment */}
                 <div className="space-y-1.5">

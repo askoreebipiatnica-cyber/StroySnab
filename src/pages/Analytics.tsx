@@ -255,7 +255,14 @@ export default function Analytics() {
       'Шифр (Код)': sanitizeSpreadsheetCell(r.budgetCode || ''),
       'Дата поставки': sanitizeSpreadsheetCell(formatDate(r.deliveredAt)),
       'Автор': sanitizeSpreadsheetCell(r.authorName || ''),
-      'Тип доставки': r.deliveryType === 'full' ? 'Полная' : 'Частичная',
+      'Тип доставки':
+        r.deliveryType === 'forced_close'
+          ? 'Частичная (закрыта принудительно)'
+          : r.deliveryType === 'partial_completed'
+          ? 'Полная (довоз 100%)'
+          : r.deliveryType === 'full'
+          ? 'Полная'
+          : 'Частичная',
       'Принял': sanitizeSpreadsheetCell(r.deliveredBy || '')
     }));
 

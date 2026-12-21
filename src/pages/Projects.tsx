@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   collection,
   query,
@@ -12,10 +12,30 @@ import {
   db,
 } from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
-import { Plus, Trash2, MapPin, Hash, Briefcase, Package, Check, X, Pencil } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  MapPin,
+  Hash,
+  Package,
+  Check,
+  X,
+  Pencil,
+  Coins,
+  AlertTriangle,
+  CheckCircle2,
+} from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { cn } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
+import {
+  canProfileViewBudget,
+  parseBudgetAmount,
+  formatRub,
+  evaluateBudget,
+  calculateProjectSpend,
+  normalizeBudgetCodeKey,
+} from '../lib/budget';
 
 const PREDEFINED_CODES = [
   { code: 'СРД', name: 'Ведомость основных комплектов' },
@@ -52,16 +72,16 @@ const PREDEFINED_CODES = [
 const parseCoords = (input: string) => {
   if (!input) return { lat: null, lng: null };
   const str = input.trim();
-  
+
   // Semicolon separator, e.g. "59,971272; 31,064092"
   if (str.includes(';')) {
     const parts = str.split(';').map(p => p.trim().replace(',', '.'));
     if (parts.length >= 2) {
       const lat = parseFloat(parts[0]);
       const lng = parseFloat(parts[1]);
-      return { 
-        lat: isNaN(lat) ? null : lat, 
-        lng: isNaN(lng) ? null : lng 
+      return {
+        lat: isNaN(lat) ? null : lat,
+        lng: isNaN(lng) ? null : lng,
       };
     }
   }
@@ -71,9 +91,9 @@ const parseCoords = (input: string) => {
   if (matches && matches.length >= 2) {
     const lat = parseFloat(matches[0].replace(',', '.'));
     const lng = parseFloat(matches[1].replace(',', '.'));
-    return { 
-      lat: isNaN(lat) ? null : lat, 
-      lng: isNaN(lng) ? null : lng 
+    return {
+      lat: isNaN(lat) ? null : lat,
+      lng: isNaN(lng) ? null : lng,
     };
   }
 
@@ -82,19 +102,28 @@ const parseCoords = (input: string) => {
 
 export default function Projects() {
   const { profile, selectedCompanyId } = useAuth();
+  const canViewBudget = canProfileViewBudget(profile);
+  const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
+
   const [projects, setProjects] = useState<any[]>([]);
   const [selectedProject, setSelectedProject] = useState<any>(null);
+  const [inspectedProjectId, setInspectedProjectId] = useState<string | null>(null);
   const [isEditing, setIsEditing] = useState(false);
-  
+
   const [projectName, setProjectName] = useState('');
   const [projectAddress, setProjectAddress] = useState('');
   const [projectCoords, setProjectCoords] = useState('');
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [baseCode, setBaseCode] = useState('');
   const [projectManagerId, setProjectManagerId] = useState('');
+  const [projectBudgetLimit, setProjectBudgetLimit] = useState('');
   const [users, setUsers] = useState<any[]>([]);
   const [selectedPredefinedCodes, setSelectedPredefinedCodes] = useState<any[]>([]);
-  
+
+  // Confidential budget inspection data (loaded strictly when canViewBudget is true)
+  const [companyBudgetCodes, setCompanyBudgetCodes] = useState<any[]>([]);
+  const [companyRequests, setCompanyRequests] = useState<any[]>([]);
+
   const [showAddCustom, setShowAddCustom] = useState(false);
   const [customCode, setCustomCode] = useState('');
   const [customName, setCustomName] = useState('');
@@ -109,12 +138,12 @@ export default function Projects() {
     setProjectToDelete(project);
     setDeleteConfOpen(true);
     setDeletingProjectCodes([]);
-    
+
     // Fetch budget codes for this project
     try {
       if (!profile) return;
       const q = query(
-        collection(db, 'budget_codes'), 
+        collection(db, 'budget_codes'),
         where('companyId', '==', project.companyId),
         where('projectId', '==', project.id)
       );
@@ -122,7 +151,7 @@ export default function Projects() {
       const codes = snap.docs.map(d => ({ code: d.get('code'), name: d.get('name') }));
       setDeletingProjectCodes(codes);
     } catch (e) {
-      console.error("Error fetching project codes for info:", e);
+      console.error('Error fetching project codes for info:', e);
     }
   };
 
@@ -130,12 +159,12 @@ export default function Projects() {
     if (!projectToDelete) return;
     setIsDeletingProject(true);
     const loadingToast = toast.loading('Удаление объекта и его разделов...');
-    
+
     try {
       // 1. Delete all budget codes of this project
       if (!profile) return;
       const q = query(
-        collection(db, 'budget_codes'), 
+        collection(db, 'budget_codes'),
         where('companyId', '==', projectToDelete.companyId),
         where('projectId', '==', projectToDelete.id)
       );
@@ -148,12 +177,15 @@ export default function Projects() {
 
       // 2. Delete the project document
       await deleteDoc(doc(db, 'projects', projectToDelete.id));
-      
+
       toast.dismiss(loadingToast);
       toast.success(`Объект "${projectToDelete.name}" успешно удален со всеми его шифрами!`);
-      
+
       setDeleteConfOpen(false);
       setProjectToDelete(null);
+      if (inspectedProjectId === projectToDelete.id) {
+        setInspectedProjectId(null);
+      }
       fetchProjects();
     } catch (error: any) {
       toast.dismiss(loadingToast);
@@ -167,8 +199,8 @@ export default function Projects() {
     if (!profile) return;
 
     const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
-    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    const projectCacheKey = `projects_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
+    const targetCompId = profile.role === 'super_admin' && selectedCompanyId ? selectedCompanyId : profile.companyId;
+    const projectCacheKey = `projects_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}_${canViewBudget ? 'b1' : 'b0'}`;
     const usersCacheKey = `users_${isSuperWithAll ? 'all' : targetCompId}`;
 
     // Load from cache first
@@ -177,7 +209,7 @@ export default function Projects() {
       try {
         setProjects(JSON.parse(cachedProjects));
       } catch (e) {
-        console.warn("Error parsing cached projects:", e);
+        console.warn('Error parsing cached projects:', e);
       }
     }
 
@@ -186,7 +218,7 @@ export default function Projects() {
       try {
         setUsers(JSON.parse(cachedUsers));
       } catch (e) {
-        console.warn("Error parsing cached users:", e);
+        console.warn('Error parsing cached users:', e);
       }
     }
 
@@ -203,6 +235,10 @@ export default function Projects() {
       setProjects(allProjects);
       localStorage.setItem(projectCacheKey, JSON.stringify(allProjects));
 
+      if (!inspectedProjectId && allProjects.length > 0) {
+        setInspectedProjectId(allProjects[0].id);
+      }
+
       // Fetch users for PM selection
       const usersQ = isSuperWithAll
         ? query(collection(db, 'users'))
@@ -211,17 +247,40 @@ export default function Projects() {
       const allUsers = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       setUsers(allUsers);
       localStorage.setItem(usersCacheKey, JSON.stringify(allUsers));
+
+      // Fetch confidential budget codes & request spend ONLY if user can view budgets
+      if (canViewBudget) {
+        const codesQ = isSuperWithAll
+          ? query(collection(db, 'budget_codes'))
+          : query(collection(db, 'budget_codes'), where('companyId', '==', targetCompId));
+        const codesSnap = await getDocs(codesQ);
+        setCompanyBudgetCodes(codesSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+
+        const reqsQ = isSuperWithAll
+          ? query(collection(db, 'requests'))
+          : query(collection(db, 'requests'), where('companyId', '==', targetCompId));
+        const reqsSnap = await getDocs(reqsQ);
+        let reqList: any[] = reqsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (profile.role === 'employee') {
+          const allowedIds = profile.assignedProjectIds || [];
+          reqList = reqList.filter(r => allowedIds.includes(r.projectId || ''));
+        }
+        setCompanyRequests(reqList);
+      } else {
+        setCompanyBudgetCodes([]);
+        setCompanyRequests([]);
+      }
     } catch (err) {
-      console.error("Error fetching projects or users:", err);
+      console.error('Error fetching projects or users:', err);
     }
   };
 
   useEffect(() => {
     fetchProjects();
-  }, [profile, selectedCompanyId]);
+  }, [profile, selectedCompanyId, canViewBudget]);
 
   const startCreating = () => {
-    if (profile.role === 'super_admin' && !selectedCompanyId) {
+    if (profile?.role === 'super_admin' && !selectedCompanyId) {
       toast.error('Пожалуйста, выберите конкретную компанию в верхнем меню перед созданием объекта.');
       return;
     }
@@ -231,12 +290,14 @@ export default function Projects() {
     setProjectCoords('');
     setBaseCode('');
     setProjectManagerId('');
+    setProjectBudgetLimit('');
     setSelectedPredefinedCodes([]);
     setIsEditing(true);
   };
 
   const startEditing = async (project: any) => {
     setSelectedProject(project);
+    setInspectedProjectId(project.id);
     setProjectName(project.name);
     setProjectAddress(project.address || '');
     const lat = project.latitude !== undefined && project.latitude !== null ? Number(project.latitude) : null;
@@ -244,17 +305,29 @@ export default function Projects() {
     setProjectCoords(lat !== null && lng !== null ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : '');
     setBaseCode(project.baseCode || '');
     setProjectManagerId(project.projectManagerId || '');
+    setProjectBudgetLimit(
+      canViewBudget && project.budgetLimit !== null && project.budgetLimit !== undefined
+        ? String(project.budgetLimit)
+        : ''
+    );
     setIsEditing(true);
-    
+
     // Fetch current codes for this project
     if (!profile) return;
     const q = query(
-      collection(db, 'budget_codes'), 
+      collection(db, 'budget_codes'),
       where('companyId', '==', project.companyId),
       where('projectId', '==', project.id)
     );
     const snap = await getDocs(q);
-    setSelectedPredefinedCodes(snap.docs.map(d => ({ code: d.get('code'), name: d.get('name') })));
+    setSelectedPredefinedCodes(
+      snap.docs.map(d => ({
+        id: d.id,
+        code: d.get('code'),
+        name: d.get('name'),
+        budgetLimit: canViewBudget ? (d.get('budgetLimit') ?? null) : null,
+      }))
+    );
   };
 
   const handleGeocode = async () => {
@@ -324,43 +397,60 @@ export default function Projects() {
       return;
     }
 
-    const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
+    const targetCompId = profile.role === 'super_admin' && selectedCompanyId ? selectedCompanyId : profile.companyId;
+    const parsedProjectLimit = canViewBudget ? parseBudgetAmount(projectBudgetLimit) : undefined;
 
     try {
       if (selectedProject) {
         // Update existing
-        await updateDoc(doc(db, 'projects', selectedProject.id), {
+        const updatePayload: any = {
           name: projectName,
           address: projectAddress,
           latitude: lat,
           longitude: lng,
           baseCode: baseCode,
-          projectManagerId: projectManagerId
-        });
+          projectManagerId: projectManagerId,
+        };
+        if (canViewBudget) {
+          updatePayload.budgetLimit = parsedProjectLimit;
+        }
 
-        // Sync codes
+        await updateDoc(doc(db, 'projects', selectedProject.id), updatePayload);
+
+        // Sync codes while preserving existing doc IDs so request budgetCodeId references stay valid
         const q = query(
-          collection(db, 'budget_codes'), 
+          collection(db, 'budget_codes'),
           where('companyId', '==', targetCompId),
           where('projectId', '==', selectedProject.id)
         );
         const snap = await getDocs(q);
+        const desiredIds = new Set(selectedPredefinedCodes.map(c => c.id).filter(Boolean));
         const batch = writeBatch(db);
-        snap.docs.forEach(d => batch.delete(d.ref));
-        
+
+        snap.docs.forEach(d => {
+          if (!desiredIds.has(d.id)) {
+            batch.delete(d.ref);
+          }
+        });
+
         selectedPredefinedCodes.forEach(c => {
-          const newCodeRef = doc(collection(db, 'budget_codes'));
-          batch.set(newCodeRef, {
-            ...c,
+          const codeRef = c.id ? doc(db, 'budget_codes', c.id) : doc(collection(db, 'budget_codes'));
+          const codePayload: any = {
+            code: c.code,
+            name: c.name,
             projectId: selectedProject.id,
-            companyId: targetCompId
-          });
+            companyId: targetCompId,
+          };
+          if (canViewBudget) {
+            codePayload.budgetLimit = parseBudgetAmount(c.budgetLimit);
+          }
+          batch.set(codeRef, codePayload);
         });
         await batch.commit();
         toast.success('Объект обновлен');
       } else {
         // Create new
-        const projectRef = await addDoc(collection(db, 'projects'), {
+        const createPayload: any = {
           name: projectName,
           address: projectAddress,
           latitude: lat,
@@ -368,19 +458,30 @@ export default function Projects() {
           baseCode: baseCode,
           projectManagerId: projectManagerId,
           companyId: targetCompId,
-          createdAt: new Date().toISOString()
-        });
+          createdAt: new Date().toISOString(),
+        };
+        if (canViewBudget) {
+          createPayload.budgetLimit = parsedProjectLimit;
+        }
+
+        const projectRef = await addDoc(collection(db, 'projects'), createPayload);
 
         const batch = writeBatch(db);
         selectedPredefinedCodes.forEach(c => {
           const newCodeRef = doc(collection(db, 'budget_codes'));
-          batch.set(newCodeRef, {
-            ...c,
+          const codePayload: any = {
+            code: c.code,
+            name: c.name,
             projectId: projectRef.id,
-            companyId: targetCompId
-          });
+            companyId: targetCompId,
+          };
+          if (canViewBudget) {
+            codePayload.budgetLimit = parseBudgetAmount(c.budgetLimit);
+          }
+          batch.set(newCodeRef, codePayload);
         });
         await batch.commit();
+        setInspectedProjectId(projectRef.id);
         toast.success('Объект создан');
       }
 
@@ -393,21 +494,54 @@ export default function Projects() {
   };
 
   const togglePredefinedCode = (item: any) => {
-    setSelectedPredefinedCodes(prev => 
-      prev.some(c => c.code === item.code) 
-        ? prev.filter(c => c.code !== item.code) 
-        : [...prev, item]
+    setSelectedPredefinedCodes(prev =>
+      prev.some(c => c.code === item.code)
+        ? prev.filter(c => c.code !== item.code)
+        : [...prev, { ...item, budgetLimit: null }]
+    );
+  };
+
+  const updateSelectedCodeLimit = (code: string, rawVal: string) => {
+    setSelectedPredefinedCodes(prev =>
+      prev.map(c => (c.code === code ? { ...c, budgetLimit: rawVal === '' ? null : rawVal } : c))
     );
   };
 
   const addCustomCode = () => {
     if (!customCode) return;
-    const newItem = { code: customCode.toUpperCase(), name: customName || 'Прочее' };
+    const upper = customCode.toUpperCase().trim();
+    if (selectedPredefinedCodes.some(c => c.code === upper)) {
+      toast.error(`Шифр ${upper} уже выбран`);
+      return;
+    }
+    const newItem = { code: upper, name: customName || 'Прочее', budgetLimit: null };
     setSelectedPredefinedCodes(prev => [...prev, newItem]);
     setCustomCode('');
     setCustomName('');
     setShowAddCustom(false);
   };
+
+  // Precompute spend breakdowns when canViewBudget is true
+  const spendByProject = useMemo(() => {
+    const map: Record<string, ReturnType<typeof calculateProjectSpend>> = {};
+    if (!canViewBudget) return map;
+    projects.forEach(p => {
+      map[p.id] = calculateProjectSpend(companyRequests, p.id, p.baseCode);
+    });
+    return map;
+  }, [canViewBudget, projects, companyRequests]);
+
+  const inspectedProject = useMemo(() => {
+    if (!projects.length) return null;
+    return projects.find(p => p.id === inspectedProjectId) || projects[0];
+  }, [projects, inspectedProjectId]);
+
+  const inspectedProjectCodes = useMemo(() => {
+    if (!inspectedProject) return [];
+    return companyBudgetCodes
+      .filter(c => c.projectId === inspectedProject.id)
+      .sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+  }, [companyBudgetCodes, inspectedProject]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 transition-colors">
@@ -415,10 +549,10 @@ export default function Projects() {
       <div className="lg:col-span-5 space-y-6">
         <div className="flex items-center justify-between">
           <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Объекты</h2>
-          {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
-            <button 
+          {isAdmin && (
+            <button
               onClick={startCreating}
-              className="flex items-center gap-2 bg-primary-900 text-white px-4 py-2 rounded-xl font-bold hover:opacity-90 transition-all text-sm shadow-lg shadow-primary-900/20"
+              className="flex items-center gap-2 bg-primary-900 text-white px-4 py-2 rounded-xl font-bold hover:opacity-90 transition-all text-sm shadow-lg shadow-primary-900/20 cursor-pointer"
             >
               <Plus className="w-4 h-4" /> Новый объект
             </button>
@@ -426,48 +560,48 @@ export default function Projects() {
         </div>
 
         {isEditing && (
-          <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border-2 border-slate-900 dark:border-primary-600 shadow-xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-300 dark:border-primary-600 shadow-xl space-y-4 animate-in fade-in slide-in-from-top-4 duration-300">
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest px-1">
                 {selectedProject ? 'Редактирование' : 'Новый объект'}
               </span>
-              <button onClick={() => setIsEditing(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1">
+              <button onClick={() => setIsEditing(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-3">
-              <input 
-                placeholder="Название объекта" 
-                value={projectName} 
-                onChange={e => setProjectName(e.target.value)} 
+              <input
+                placeholder="Название объекта"
+                value={projectName}
+                onChange={e => setProjectName(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all font-bold shadow-inner"
               />
               <div className="relative flex items-center">
-                <input 
-                  placeholder="Адрес" 
-                  value={projectAddress} 
-                  onChange={e => setProjectAddress(e.target.value)} 
+                <input
+                  placeholder="Адрес"
+                  value={projectAddress}
+                  onChange={e => setProjectAddress(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 pr-36 outline-none transition-all text-sm shadow-inner"
                 />
                 <button
                   type="button"
                   onClick={handleGeocode}
                   disabled={isGeocoding}
-                  className="absolute right-2 top-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs px-2.5 py-1.5 rounded-lg transition-all"
+                  className="absolute right-2 top-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs px-2.5 py-1.5 rounded-lg transition-all cursor-pointer"
                 >
                   {isGeocoding ? 'Поиск...' : 'Определить'}
                 </button>
               </div>
-              <input 
-                placeholder="Координаты (широта, долгота: 59.971272, 31.064092)" 
-                value={projectCoords} 
-                onChange={e => setProjectCoords(e.target.value)} 
+              <input
+                placeholder="Координаты (широта, долгота: 59.971272, 31.064092)"
+                value={projectCoords}
+                onChange={e => setProjectCoords(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner font-mono font-medium"
               />
-              <input 
-                placeholder="Базовый шифр (опционально)" 
-                value={baseCode} 
-                onChange={e => setBaseCode(e.target.value)} 
+              <input
+                placeholder="Базовый шифр (опционально)"
+                value={baseCode}
+                onChange={e => setBaseCode(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all font-mono text-sm uppercase shadow-inner"
               />
               <select
@@ -480,10 +614,31 @@ export default function Projects() {
                   <option key={u.id} value={u.id} className="dark:bg-slate-900">{u.fullName} ({u.position || 'Без должности'})</option>
                 ))}
               </select>
+
+              {canViewBudget && (
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5">
+                  <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest flex items-center gap-1.5">
+                    <Coins className="w-3.5 h-3.5 text-amber-500" />
+                    Сметный лимит объекта (₽)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="100"
+                    placeholder="Напр: 15000000 (необязательно)"
+                    value={projectBudgetLimit}
+                    onChange={e => setProjectBudgetLimit(e.target.value)}
+                    className="w-full bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 focus:border-primary-500 rounded-xl px-3.5 py-2.5 outline-none transition-all font-mono font-bold text-sm tabular-nums"
+                  />
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 leading-snug">
+                    Видно только сотрудникам с доступом к смете. Лимиты по шифрам задаются справа.
+                  </p>
+                </div>
+              )}
             </div>
-            <button 
+            <button
               onClick={handleSave}
-              className="w-full bg-primary-900 text-white py-4 rounded-xl font-black uppercase tracking-widest text-xs hover:opacity-90 transition-all shadow-lg shadow-primary-900/30"
+              className="w-full bg-primary-900 text-white py-4 rounded-xl font-black uppercase tracking-widest text-xs hover:opacity-90 transition-all shadow-lg shadow-primary-900/30 cursor-pointer"
             >
               {selectedProject ? 'Сохранить изменения' : 'Создать объект'}
             </button>
@@ -491,57 +646,155 @@ export default function Projects() {
         )}
 
         <div className="space-y-3 max-h-[calc(100vh-350px)] overflow-y-auto pr-2 custom-scrollbar">
-          {projects.map(p => (
-            <div 
-              key={p.id} 
-              className={cn(
-                "p-5 rounded-2xl border border-slate-100 dark:border-slate-800 transition-all flex items-center justify-between group bg-white dark:bg-slate-900 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-md dark:shadow-none"
-              )}
-            >
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center transition-colors">
-                  <MapPin className="w-6 h-6 text-slate-400 dark:text-slate-600" />
+          {projects.map(p => {
+            const spendInfo = spendByProject[p.id];
+            const budgetEval = canViewBudget ? evaluateBudget(spendInfo?.projectSpent ?? 0, p.budgetLimit) : null;
+            const isInspected = !isEditing && canViewBudget && inspectedProject?.id === p.id;
+
+            return (
+              <div
+                key={p.id}
+                onClick={() => {
+                  if (!isEditing && canViewBudget) {
+                    setInspectedProjectId(p.id);
+                  }
+                }}
+                className={cn(
+                  'p-5 rounded-2xl border transition-all bg-white dark:bg-slate-900 shadow-sm hover:shadow-md dark:shadow-none',
+                  !isEditing && canViewBudget && 'cursor-pointer',
+                  isInspected
+                    ? 'border-primary-500 dark:border-primary-500 ring-1 ring-primary-500/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                )}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-4 min-w-0">
+                    <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center transition-colors shrink-0">
+                      <MapPin className="w-6 h-6 text-slate-400 dark:text-slate-600" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-lg text-slate-900 dark:text-white leading-tight truncate">{p.name}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">{p.address || 'Адрес не указан'}</p>
+                      {p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null && (
+                        <span className="inline-block mt-1 text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded font-mono select-all">
+                          {p.latitude.toFixed(5)}, {p.longitude.toFixed(5)}
+                        </span>
+                      )}
+                      {p.projectManagerId && (
+                        <p className="text-[10px] text-primary-600 dark:text-primary-500 mt-2 font-black uppercase tracking-widest">
+                          РП: {users.find(u => u.id === p.projectManagerId)?.fullName || 'Удален'}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 opacity-100 transition-all shrink-0">
+                    {isAdmin && (
+                      <>
+                        <button
+                          onClick={e => {
+                            e.stopPropagation();
+                            startEditing(p);
+                          }}
+                          className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all cursor-pointer"
+                          title="Редактировать"
+                        >
+                          <Pencil className="w-5 h-5" />
+                        </button>
+                        <button
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleOpenDelete(p);
+                          }}
+                          className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-all cursor-pointer"
+                          title="Удалить"
+                        >
+                          <Trash2 className="w-5 h-5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <p className="font-bold text-lg text-slate-900 dark:text-white leading-tight">{p.name}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">{p.address || 'Адрес не указан'}</p>
-                  {p.latitude !== undefined && p.latitude !== null && p.longitude !== undefined && p.longitude !== null && (
-                    <span className="inline-block mt-1 text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded font-mono select-all">
-                      {p.latitude.toFixed(5)}, {p.longitude.toFixed(5)}
-                    </span>
-                  )}
-                  {p.projectManagerId && (
-                    <p className="text-[10px] text-primary-600 dark:text-primary-500 mt-2 font-black uppercase tracking-widest">
-                      РП: {users.find(u => u.id === p.projectManagerId)?.fullName || 'Удален'}
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 opacity-100 transition-all">
-                {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
-                  <>
-                    <button 
-                      onClick={() => startEditing(p)}
-                      className="p-2 text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-all"
-                      title="Редактировать"
-                    >
-                      <Pencil className="w-5 h-5" />
-                    </button>
-                    <button 
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenDelete(p);
-                      }}
-                      className="p-2 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-all cursor-pointer"
-                      title="Удалить"
-                    >
-                      <Trash2 className="w-5 h-5" />
-                    </button>
-                  </>
+
+                {/* Confidential Budget Summary Footer */}
+                {canViewBudget && budgetEval && (budgetEval.limit !== null || budgetEval.spent > 0) && (
+                  <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
+                        <Coins className="w-3.5 h-3.5 text-amber-500" />
+                        Сметный бюджет
+                      </span>
+                      {budgetEval.status === 'overrun' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
+                          <AlertTriangle className="w-3 h-3" /> Перерасход +{formatRub(budgetEval.overrun)}
+                        </span>
+                      ) : budgetEval.status === 'warning' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                          <AlertTriangle className="w-3 h-3" /> {Math.round(budgetEval.percent)}% лимита
+                        </span>
+                      ) : budgetEval.status === 'ok' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          <CheckCircle2 className="w-3 h-3" /> В норме ({Math.round(budgetEval.percent)}%)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Лимит не задан</span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-[11px] font-mono tabular-nums">
+                      <div>
+                        <span className="text-[9px] font-sans uppercase font-bold text-slate-400 block">Лимит</span>
+                        <span className="font-bold text-slate-800 dark:text-slate-200">{formatRub(budgetEval.limit)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[9px] font-sans uppercase font-bold text-slate-400 block">Факт</span>
+                        <span className="font-bold text-slate-900 dark:text-white">{formatRub(budgetEval.spent)}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[9px] font-sans uppercase font-bold text-slate-400 block">Остаток</span>
+                        <span
+                          className={cn(
+                            'font-bold',
+                            budgetEval.status === 'overrun'
+                              ? 'text-red-600 dark:text-red-400'
+                              : budgetEval.status === 'warning'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          )}
+                        >
+                          {budgetEval.remaining !== null ? formatRub(budgetEval.remaining) : '—'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {budgetEval.limit !== null && (
+                      <svg
+                        className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden block"
+                        viewBox="0 0 100 6"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="0"
+                          y="0"
+                          width={Math.min(100, Math.round(budgetEval.percent))}
+                          height="6"
+                          rx="3"
+                          className={cn(
+                            'transition-all',
+                            budgetEval.status === 'overrun'
+                              ? 'fill-red-500'
+                              : budgetEval.status === 'warning'
+                              ? 'fill-amber-500'
+                              : 'fill-emerald-500'
+                          )}
+                        />
+                      </svg>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
-          ))}
+            );
+          })}
           {projects.length === 0 && (
             <div className="py-12 text-center text-slate-400 dark:text-slate-600 border-2 border-dashed border-slate-100 dark:border-slate-800 rounded-3xl">
               <Package className="w-10 h-10 mx-auto mb-2 opacity-20" />
@@ -551,23 +804,151 @@ export default function Projects() {
         </div>
       </div>
 
-      {/* Right Column: Code Selection */}
+      {/* Right Column: Code Selection & Confidential Budget Breakdown */}
       <div className="lg:col-span-7 space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <h2 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Разделы бюджета</h2>
             {!isEditing && (
               <span className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-[9px] font-black rounded-lg uppercase tracking-widest border border-slate-200 dark:border-slate-700">
-                Просмотр
+                {canViewBudget && inspectedProject ? 'Смета и лимиты' : 'Просмотр'}
               </span>
             )}
           </div>
           <Hash className="w-6 h-6 text-slate-400 dark:text-slate-600" />
         </div>
 
+        {/* If NOT editing and user can view budget, show per-code monetary control table for inspectedProject */}
+        {!isEditing && canViewBudget && inspectedProject ? (
+          <div className="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-none flex flex-col h-[calc(100vh-220px)] min-h-[500px]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 dark:text-slate-500 block">
+                  Контроль сметных лимитов по шифрам
+                </span>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-0.5">
+                  {inspectedProject.name}
+                </h3>
+              </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => startEditing(inspectedProject)}
+                  className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto"
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Настроить лимиты и шифры
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto pr-1 mt-5 space-y-3 custom-scrollbar">
+              {inspectedProjectCodes.length === 0 ? (
+                <div className="py-16 text-center text-slate-400 dark:text-slate-500">
+                  <Hash className="w-10 h-10 mx-auto mb-2 opacity-20" />
+                  <p className="text-sm font-bold">Для этого объекта еще не выбраны шифры бюджета</p>
+                </div>
+              ) : (
+                inspectedProjectCodes.map(bc => {
+                  const spendInfo = spendByProject[inspectedProject.id];
+                  const normalizedKey = normalizeBudgetCodeKey(bc.code, inspectedProject.baseCode);
+                  const spent = spendInfo?.byCode?.[normalizedKey] ?? 0;
+                  const ev = evaluateBudget(spent, bc.budgetLimit);
+                  const fullCode = inspectedProject.baseCode ? `${inspectedProject.baseCode}-${bc.code}` : bc.code;
+
+                  return (
+                    <div
+                      key={bc.id}
+                      className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-black px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-800 dark:text-slate-100">
+                              {fullCode}
+                            </span>
+                            <span className="text-sm font-bold text-slate-800 dark:text-slate-200 truncate">
+                              {bc.name}
+                            </span>
+                          </div>
+                        </div>
+
+                        {ev.status === 'overrun' ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 shrink-0">
+                            <AlertTriangle className="w-3 h-3" /> Перерасход +{formatRub(ev.overrun)}
+                          </span>
+                        ) : ev.status === 'warning' ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0">
+                            <AlertTriangle className="w-3 h-3" /> {Math.round(ev.percent)}%
+                          </span>
+                        ) : ev.status === 'ok' ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shrink-0">
+                            <CheckCircle2 className="w-3 h-3" /> {Math.round(ev.percent)}%
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-slate-400 uppercase shrink-0">Без лимита</span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-3 text-xs font-mono tabular-nums pt-1">
+                        <div>
+                          <span className="text-[9px] font-sans uppercase font-bold text-slate-400 block">Лимит раздела</span>
+                          <span className="font-bold text-slate-800 dark:text-slate-200">{formatRub(ev.limit)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[9px] font-sans uppercase font-bold text-slate-400 block">Заявки (факт)</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{formatRub(ev.spent)}</span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[9px] font-sans uppercase font-bold text-slate-400 block">Остаток</span>
+                          <span
+                            className={cn(
+                              'font-bold',
+                              ev.status === 'overrun'
+                                ? 'text-red-600 dark:text-red-400'
+                                : ev.status === 'warning'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            )}
+                          >
+                            {ev.remaining !== null ? formatRub(ev.remaining) : '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {ev.limit !== null && (
+                        <svg
+                          className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden block"
+                          viewBox="0 0 100 6"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="0"
+                            y="0"
+                            width={Math.min(100, Math.round(ev.percent))}
+                            height="6"
+                            rx="3"
+                            className={cn(
+                              'transition-all',
+                              ev.status === 'overrun'
+                                ? 'fill-red-500'
+                                : ev.status === 'warning'
+                                ? 'fill-amber-500'
+                                : 'fill-emerald-500'
+                            )}
+                          />
+                        </svg>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        ) : (
         <div className={cn(
-          "bg-white dark:bg-slate-900 p-6 md:p-10 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-none relative transition-all duration-500 flex flex-col h-[calc(100vh-220px)] min-h-[500px]",
-          !isEditing && "opacity-80 grayscale-[0.5] select-none pointer-events-none"
+          'bg-white dark:bg-slate-900 p-6 md:p-10 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-none relative transition-all duration-500 flex flex-col h-[calc(100vh-220px)] min-h-[500px]',
+          !isEditing && 'opacity-80 grayscale-[0.5] select-none pointer-events-none'
         )}>
           {!isEditing && (
             <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
@@ -584,60 +965,107 @@ export default function Projects() {
           )}
 
           <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4 pb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 pb-4">
               {PREDEFINED_CODES.map(c => {
-                const isSelected = selectedPredefinedCodes.some(sc => sc.code === c.code);
+                const selectedItem = selectedPredefinedCodes.find(sc => sc.code === c.code);
+                const isSelected = Boolean(selectedItem);
                 return (
-                  <button
+                  <div
                     key={c.code}
                     onClick={() => isEditing && togglePredefinedCode(c)}
-                    disabled={!isEditing}
                     className={cn(
-                      "flex flex-col items-start p-5 rounded-2xl border-2 transition-all text-left group relative",
-                      isSelected 
-                        ? "bg-primary-900 border-primary-900 text-white shadow-xl shadow-primary-900/20 scale-[1.02]" 
-                        : "bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:border-primary-500 dark:hover:border-primary-500 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50",
-                      !isEditing && "cursor-default"
+                      'flex flex-col justify-between p-5 rounded-2xl border-2 transition-all text-left group relative',
+                      isSelected
+                        ? 'bg-primary-900 border-primary-900 text-white shadow-xl shadow-primary-900/20'
+                        : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:border-primary-500 dark:hover:border-primary-500 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700/50',
+                      isEditing ? 'cursor-pointer' : 'cursor-default'
                     )}
                   >
-                    <span className={cn(
-                      "text-xs font-black mb-1.5 font-mono tracking-tighter transition-colors",
-                      isSelected ? "text-white/60" : "text-slate-400 dark:text-slate-500"
-                    )}>{c.code}</span>
-                    <span className="text-[11px] font-black leading-snug line-clamp-2 uppercase tracking-tight">{c.name}</span>
+                    <div>
+                      <span className={cn(
+                        'text-xs font-black mb-1.5 font-mono tracking-tighter transition-colors block',
+                        isSelected ? 'text-white/60' : 'text-slate-400 dark:text-slate-500'
+                      )}>{c.code}</span>
+                      <span className="text-[11px] font-black leading-snug line-clamp-2 uppercase tracking-tight block">{c.name}</span>
+                    </div>
+
+                    {isSelected && canViewBudget && isEditing && (
+                      <div
+                        className="mt-3 pt-2.5 border-t border-white/15 space-y-1"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <label className="text-[9px] font-bold uppercase tracking-wider text-white/70 block">
+                          Лимит (₽)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          placeholder="Не задан"
+                          value={selectedItem?.budgetLimit ?? ''}
+                          onChange={e => updateSelectedCodeLimit(c.code, e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white/15 border border-white/25 text-white placeholder-white/40 text-xs font-mono font-bold tabular-nums outline-none focus:bg-white/25"
+                        />
+                      </div>
+                    )}
+
                     {isSelected && (
                       <div className="absolute top-2 right-2 w-5 h-5 bg-white dark:bg-slate-900 rounded-full flex items-center justify-center shadow-sm">
                         <Check className="w-3 h-3 text-primary-900 dark:text-primary-400" />
                       </div>
                     )}
-                  </button>
+                  </div>
                 );
               })}
-              
+
               {selectedPredefinedCodes
                 .filter(sc => !PREDEFINED_CODES.some(pc => pc.code === sc.code))
                 .map(sc => (
-                  <button
+                  <div
                     key={sc.code}
                     onClick={() => isEditing && togglePredefinedCode(sc)}
-                    disabled={!isEditing}
-                    className="flex flex-col items-start p-5 rounded-2xl border-2 bg-primary-900 border-primary-900 text-white shadow-xl shadow-primary-900/20 scale-[1.02] text-left group relative"
+                    className={cn(
+                      'flex flex-col justify-between p-5 rounded-2xl border-2 bg-primary-900 border-primary-900 text-white shadow-xl shadow-primary-900/20 text-left group relative',
+                      isEditing ? 'cursor-pointer' : 'cursor-default'
+                    )}
                   >
-                    <span className="text-xs font-black mb-1.5 font-mono tracking-tighter text-white/60">{sc.code}</span>
-                    <span className="text-[11px] font-black leading-snug line-clamp-2 uppercase tracking-tight">{sc.name}</span>
+                    <div>
+                      <span className="text-xs font-black mb-1.5 font-mono tracking-tighter text-white/60 block">{sc.code}</span>
+                      <span className="text-[11px] font-black leading-snug line-clamp-2 uppercase tracking-tight block">{sc.name}</span>
+                    </div>
+
+                    {canViewBudget && isEditing && (
+                      <div
+                        className="mt-3 pt-2.5 border-t border-white/15 space-y-1"
+                        onClick={e => e.stopPropagation()}
+                      >
+                        <label className="text-[9px] font-bold uppercase tracking-wider text-white/70 block">
+                          Лимит (₽)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          placeholder="Не задан"
+                          value={sc.budgetLimit ?? ''}
+                          onChange={e => updateSelectedCodeLimit(sc.code, e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white/15 border border-white/25 text-white placeholder-white/40 text-xs font-mono font-bold tabular-nums outline-none focus:bg-white/25"
+                        />
+                      </div>
+                    )}
+
                     <div className="absolute top-2 right-2 w-5 h-5 bg-white dark:bg-slate-900 rounded-full flex items-center justify-center shadow-sm">
                       <Check className="w-3 h-3 text-primary-900 dark:text-primary-400" />
                     </div>
-                  </button>
-                ))
-              }
+                  </div>
+                ))}
 
               {isEditing && (
                 <>
                   {!showAddCustom ? (
-                    <button 
+                    <button
                       onClick={() => setShowAddCustom(true)}
-                      className="flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-600 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all group active:scale-95"
+                      className="flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-600 hover:border-primary-500 hover:text-primary-600 dark:hover:text-primary-400 transition-all group active:scale-95 cursor-pointer"
                     >
                       <Plus className="w-6 h-6 mb-2 group-hover:scale-110 transition-transform" />
                       <span className="text-[10px] font-black uppercase tracking-widest text-center">Добавить свой</span>
@@ -645,26 +1073,26 @@ export default function Projects() {
                   ) : (
                     <div className="col-span-full p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border-2 border-slate-200 dark:border-slate-700 animate-in zoom-in-95 transition-all">
                       <div className="flex items-center justify-between mb-4 px-2">
-                         <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Произвольный шифр</span>
-                         <button onClick={() => setShowAddCustom(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"><X className="w-4 h-4" /></button>
+                        <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">Произвольный шифр</span>
+                        <button onClick={() => setShowAddCustom(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        <input 
-                          placeholder="Код (напр. СС)" 
-                          value={customCode} 
+                        <input
+                          placeholder="Код (напр. СС)"
+                          value={customCode}
                           onChange={e => setCustomCode(e.target.value)}
-                          className="w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-2.5 text-xs font-mono font-black outline-none transition-all shadow-inner" 
+                          className="w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-2.5 text-xs font-mono font-black outline-none transition-all shadow-inner"
                         />
-                        <input 
-                          placeholder="Название раздела" 
-                          value={customName} 
+                        <input
+                          placeholder="Название раздела"
+                          value={customName}
                           onChange={e => setCustomName(e.target.value)}
-                          className="md:col-span-2 w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-2.5 text-xs font-bold outline-none transition-all shadow-inner" 
+                          className="md:col-span-2 w-full bg-white dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-2.5 text-xs font-bold outline-none transition-all shadow-inner"
                         />
                       </div>
-                      <button 
+                      <button
                         onClick={addCustomCode}
-                        className="w-full mt-4 bg-primary-900 text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest hover:opacity-90 transition-all shadow-lg shadow-primary-900/20 active:scale-95"
+                        className="w-full mt-4 bg-primary-900 text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest hover:opacity-90 transition-all shadow-lg shadow-primary-900/20 active:scale-95 cursor-pointer"
                       >
                         Применить
                       </button>
@@ -675,6 +1103,7 @@ export default function Projects() {
             </div>
           </div>
         </div>
+        )}
       </div>
       {/* Deletion Confirmation Modal */}
       <AnimatePresence>

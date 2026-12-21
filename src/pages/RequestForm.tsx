@@ -43,7 +43,11 @@ import {
   Package2,
   Receipt,
   UserCog,
-  ShieldCheck
+  ShieldCheck,
+  Coins,
+  AlertTriangle,
+  CheckCircle2,
+  Truck
 } from 'lucide-react';
 import { 
   useReactTable, 
@@ -52,6 +56,14 @@ import {
   createColumnHelper 
 } from '@tanstack/react-table';
 import { cn, getAuthHeaders, isAllowedUploadFile, isSafeAttachmentUrl, SAFE_FILE_ACCEPT, sanitizeSpreadsheetCell } from '../lib/utils';
+import {
+  canProfileViewBudget,
+  parseBudgetAmount,
+  formatRub,
+  evaluateBudget,
+  calculateProjectSpend,
+  normalizeBudgetCodeKey,
+} from '../lib/budget';
 import { toast } from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import { createNotification, notifyCompanyRole } from '../lib/notifications';
@@ -78,6 +90,8 @@ interface TableItem {
   supplierName: string;
   article: string;
   note: string;
+  actualDeliveredQuantity?: number;
+  isDelivered?: boolean;
 }
 
 interface Attachment {
@@ -129,6 +143,7 @@ export default function RequestForm() {
     approved: 'Согласовано',
     working: 'В работе (Снабжение)',
     ordered: 'Заказано',
+    partial: 'Частично доставлено',
     delivered: 'Доставлено',
     rejected: 'Отклонено',
   };
@@ -139,6 +154,7 @@ export default function RequestForm() {
     approved: 'bg-emerald-100 text-emerald-600',
     working: 'bg-blue-100 text-blue-600 border border-blue-200 shadow-sm shadow-blue-50/50',
     ordered: 'bg-indigo-100 text-indigo-600',
+    partial: 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
     delivered: 'bg-blue-100 text-blue-800',
     rejected: 'bg-red-100 text-red-600',
   };
@@ -185,6 +201,13 @@ export default function RequestForm() {
   const [authorName, setAuthorName] = useState('');
   const [authorId, setAuthorId] = useState('');
   const [createdAt, setCreatedAt] = useState('');
+  const canViewBudget = canProfileViewBudget(profile);
+  const [totalCostInput, setTotalCostInput] = useState('');
+  const [companyRequests, setCompanyRequests] = useState<any[]>([]);
+  const [isSavingCost, setIsSavingCost] = useState(false);
+  const [deliveryType, setDeliveryType] = useState('');
+  const [forceClosed, setForceClosed] = useState(false);
+  const [forceCloseReason, setForceCloseReason] = useState('');
 
   // Auto-backup current active draft to localStorage for offline protection
   useEffect(() => {
@@ -280,6 +303,15 @@ export default function RequestForm() {
         } else {
           setCompanyName('Все компании');
         }
+
+        if (canProfileViewBudget(profile)) {
+          const reqSnap = isSuperWithAll
+            ? await getDocs(query(collection(db, 'requests')))
+            : await getDocs(query(collection(db, 'requests'), where('companyId', '==', targetCompId)));
+          setCompanyRequests(reqSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        } else {
+          setCompanyRequests([]);
+        }
       } catch (e) {
         console.error("Error fetching options:", e);
       }
@@ -340,6 +372,16 @@ export default function RequestForm() {
             reqData.finalApproverName ||
             ''
         );
+        setDeliveryType(reqData.deliveryType || '');
+        setForceClosed(Boolean(reqData.forceClosed));
+        setForceCloseReason(reqData.forceCloseReason || '');
+        if (canProfileViewBudget(profile)) {
+          setTotalCostInput(
+            reqData.totalCost !== undefined && reqData.totalCost !== null ? String(reqData.totalCost) : ''
+          );
+        } else {
+          setTotalCostInput('');
+        }
         
         if (reqData.projectId) {
           getDoc(doc(db, 'projects', reqData.projectId))
@@ -500,6 +542,87 @@ export default function RequestForm() {
     return ['admin', 'super_admin'].includes(profile.role);
   }, [profile]);
 
+  const selectedProjectObj = useMemo(
+    () => projects.find((pr) => pr.id === projectId),
+    [projects, projectId]
+  );
+
+  const selectedBudgetCodeObj = useMemo(
+    () => budgetCodes.find((bc) => bc.id === budgetCodeId),
+    [budgetCodes, budgetCodeId]
+  );
+
+  const budgetEvaluation = useMemo(() => {
+    if (!canViewBudget || !projectId) {
+      return { projectEval: null, codeEval: null, currentCost: 0 };
+    }
+    const currentCost = parseBudgetAmount(totalCostInput) ?? 0;
+    const isCounted = status !== 'rejected';
+    const spend = calculateProjectSpend(
+      companyRequests,
+      projectId,
+      selectedProjectObj?.baseCode,
+      id && id !== 'new' ? id : undefined
+    );
+    const projectEval = evaluateBudget(
+      spend.projectSpent + (isCounted ? currentCost : 0),
+      selectedProjectObj?.budgetLimit
+    );
+
+    const codeKey = normalizeBudgetCodeKey(
+      selectedBudgetCodeObj?.code || budgetCode,
+      selectedProjectObj?.baseCode
+    );
+    const codeSpentBefore = codeKey ? spend.byCode[codeKey] ?? 0 : 0;
+    const codeEval = selectedBudgetCodeObj
+      ? evaluateBudget(
+          codeSpentBefore + (isCounted ? currentCost : 0),
+          selectedBudgetCodeObj.budgetLimit
+        )
+      : null;
+
+    return { projectEval, codeEval, currentCost };
+  }, [
+    canViewBudget,
+    projectId,
+    totalCostInput,
+    status,
+    companyRequests,
+    selectedProjectObj,
+    selectedBudgetCodeObj,
+    budgetCode,
+    id,
+  ]);
+
+  const handleSaveCostOnly = async () => {
+    if (!id || id === 'new' || !canViewBudget) return;
+    const trimmed = totalCostInput.trim();
+    const parsedCost = trimmed === '' ? null : parseBudgetAmount(trimmed);
+    if (trimmed !== '' && parsedCost === null) {
+      toast.error('Введите корректную сумму в рублях');
+      return;
+    }
+
+    setIsSavingCost(true);
+    try {
+      await updateDoc(doc(db, 'requests', id), {
+        totalCost: parsedCost,
+        updatedAt: new Date().toISOString(),
+      });
+      toast.success('Сметная сумма заявки обновлена');
+      if (
+        budgetEvaluation.projectEval?.status === 'overrun' ||
+        budgetEvaluation.codeEval?.status === 'overrun'
+      ) {
+        toast('Превышен сметный лимит (сохранено без блокировки)', { icon: '⚠️', duration: 5000 });
+      }
+    } catch (err: any) {
+      toast.error('Ошибка сохранения суммы: ' + (err?.message || 'Неизвестная ошибка'));
+    } finally {
+      setIsSavingCost(false);
+    }
+  };
+
   const handleSave = async (isNewStatus?: string) => {
     if (!profile) return;
     if (!projectId || !budgetCodeId) {
@@ -602,6 +725,11 @@ export default function RequestForm() {
     }
 
     const supplierNames = Array.from(new Set(data.map(i => i.supplierName?.trim()).filter(Boolean)));
+    const parsedCostForSave = canViewBudget
+      ? totalCostInput.trim() === ''
+        ? null
+        : parseBudgetAmount(totalCostInput)
+      : undefined;
 
     const requestData = {
       number: finalRequestNumber,
@@ -625,6 +753,7 @@ export default function RequestForm() {
             approvedAt: new Date().toISOString(),
           }
         : {}),
+      ...(canViewBudget && parsedCostForSave !== undefined ? { totalCost: parsedCostForSave } : {}),
       deliveryDate,
       comment,
       companyId: activeCompId,
@@ -694,6 +823,10 @@ export default function RequestForm() {
           batch.set(itemRef, {
             ...itemPayload,
             quantity: Math.max(0, Number(itemPayload.quantity) || 0),
+            ...(itemPayload.actualDeliveredQuantity !== undefined
+              ? { actualDeliveredQuantity: Math.max(0, Number(itemPayload.actualDeliveredQuantity) || 0) }
+              : {}),
+            ...(itemPayload.isDelivered !== undefined ? { isDelivered: Boolean(itemPayload.isDelivered) } : {}),
             companyId: activeCompId,
           });
         });
@@ -716,6 +849,17 @@ export default function RequestForm() {
       }
 
       toast.success('Сохранено успешно в облако!');
+      if (
+        canViewBudget &&
+        finalStatus !== 'draft' &&
+        finalStatus !== 'rejected' &&
+        (budgetEvaluation.projectEval?.status === 'overrun' || budgetEvaluation.codeEval?.status === 'overrun')
+      ) {
+        toast('Превышен сметный лимит по объекту или шифру (заявка сохранена без блокировки)', {
+          icon: '⚠️',
+          duration: 6000,
+        });
+      }
 
       if (isNewRequest) {
         // Trigger Email and SMS notifications for the employee
@@ -1168,21 +1312,41 @@ export default function RequestForm() {
     }),
     columnHelper.accessor('quantity', {
       header: 'Кол-во',
-      cell: ({ row, getValue }) => (
-        <input 
-          type="number"
-          min="0.001"
-          step="any"
-          value={getValue()} 
-          onChange={e => updateCellValue(row.index, 'quantity', parseFloat(e.target.value))}
-          disabled={!canEdit}
-          className={cn(
-            "w-full bg-transparent text-slate-900 dark:text-slate-100 outline-none focus:bg-slate-100 dark:focus:bg-slate-800 focus:text-slate-900 dark:focus:text-white px-2 py-1 rounded text-right disabled:cursor-not-allowed border-b-2",
-            getValue() <= 0 ? "border-red-200 focus:border-red-500" : "border-transparent focus:border-slate-400 dark:focus:border-slate-500"
-          )}
-        />
-      ),
-      size: 100,
+      cell: ({ row, getValue }) => {
+        const accepted = row.original.actualDeliveredQuantity;
+        const showAccepted =
+          accepted !== undefined &&
+          (status === 'partial' || status === 'delivered' || accepted > 0);
+        return (
+          <div className="space-y-1">
+            <input 
+              type="number"
+              min="0.001"
+              step="any"
+              value={getValue()} 
+              onChange={e => updateCellValue(row.index, 'quantity', parseFloat(e.target.value))}
+              disabled={!canEdit}
+              className={cn(
+                "w-full bg-transparent text-slate-900 dark:text-slate-100 outline-none focus:bg-slate-100 dark:focus:bg-slate-800 focus:text-slate-900 dark:focus:text-white px-2 py-1 rounded text-right disabled:cursor-not-allowed border-b-2",
+                getValue() <= 0 ? "border-red-200 focus:border-red-500" : "border-transparent focus:border-slate-400 dark:focus:border-slate-500"
+              )}
+            />
+            {showAccepted && (
+              <span
+                className={cn(
+                  'block text-right text-[10px] font-bold font-mono tabular-nums px-2',
+                  (accepted || 0) >= (Number(getValue()) || 0)
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-amber-600 dark:text-amber-400'
+                )}
+              >
+                Принято: {accepted} / {getValue()}
+              </span>
+            )}
+          </div>
+        );
+      },
+      size: 115,
     }),
     columnHelper.accessor('supplierName', {
       header: 'Поставщик',
@@ -1235,7 +1399,7 @@ export default function RequestForm() {
       ),
       size: 80,
     }),
-  ], [canEdit, updateCellValue, copyRow, removeRow]);
+  ], [canEdit, updateCellValue, copyRow, removeRow, status]);
 
   const table = useReactTable({
     data,
@@ -1532,7 +1696,7 @@ export default function RequestForm() {
                 <span>В снабжение</span>
               </button>
             )}
-            {isExistingRequest && (status === 'working' || status === 'ordered') && canManageProcurement && (
+            {isExistingRequest && (status === 'working' || status === 'ordered' || status === 'partial') && canManageProcurement && (
               <>
                 <button
                   type="button"
@@ -1565,15 +1729,20 @@ export default function RequestForm() {
                 <span>Заказать</span>
               </button>
             )}
-            {isExistingRequest && (status === 'approved' || status === 'working' || status === 'ordered' || (profile?.role === 'super_admin' && status === 'pending')) && (
+            {isExistingRequest && (status === 'approved' || status === 'working' || status === 'ordered' || status === 'partial' || (profile?.role === 'super_admin' && status === 'pending')) && (
               <button 
                 type="button"
                 onClick={() => setDeliveryModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2.5 bg-sky-600 text-white rounded-xl hover:bg-sky-700 transition-all shadow-lg shadow-sky-600/20 font-bold text-sm cursor-pointer whitespace-nowrap active:scale-95"
-                title="Доставлено (Подтвердить получение и загрузить УПД)"
+                className={cn(
+                  'flex items-center gap-2 px-4 py-2.5 text-white rounded-xl transition-all shadow-lg font-bold text-sm cursor-pointer whitespace-nowrap active:scale-95',
+                  status === 'partial'
+                    ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/20'
+                    : 'bg-sky-600 hover:bg-sky-700 shadow-sky-600/20'
+                )}
+                title={status === 'partial' ? 'Принять довоз по УПД или закрыть принудительно' : 'Доставлено (Подтвердить получение и загрузить УПД)'}
               >
                 <PackageCheck className="w-4 h-4" />
-                <span>Доставлено</span>
+                <span>{status === 'partial' ? 'Принять довоз' : 'Доставлено'}</span>
               </button>
             )}
             {canEdit && (
@@ -1664,6 +1833,167 @@ export default function RequestForm() {
         </div>
       </div>
 
+      {/* Confidential Budget & Limit Panel (visible only to budget-authorized users) */}
+      {canViewBudget && (
+        <div className="bg-white dark:bg-slate-900 p-5 md:p-6 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="flex-1 max-w-sm space-y-1.5">
+              <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest flex items-center gap-1.5 px-1">
+                <Coins className="w-3.5 h-3.5 text-amber-500" />
+                Сумма заявки по счёту / смете (₽)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={totalCostInput}
+                  onChange={(e) => setTotalCostInput(e.target.value)}
+                  disabled={!canEdit && !isExistingRequest}
+                  placeholder="Напр.: 250000"
+                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 focus:border-primary-600 rounded-xl px-4 py-2.5 outline-none transition-all font-mono font-bold text-sm tabular-nums"
+                />
+                {isExistingRequest && !canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveCostOnly()}
+                    disabled={isSavingCost}
+                    className="px-4 py-2.5 bg-primary-900 text-white rounded-xl text-xs font-bold hover:opacity-90 transition-all cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {isSavingCost ? 'Сохранение...' : 'Сохранить сумму'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {projectId && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                {budgetEvaluation.projectEval && budgetEvaluation.projectEval.limit !== null && (
+                  <div
+                    className={cn(
+                      'px-3.5 py-2 rounded-2xl border text-xs flex items-center gap-2 font-mono tabular-nums',
+                      budgetEvaluation.projectEval.status === 'overrun'
+                        ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
+                        : budgetEvaluation.projectEval.status === 'warning'
+                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                        : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                    )}
+                  >
+                    {budgetEvaluation.projectEval.status === 'ok' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                    )}
+                    <div>
+                      <span className="font-sans text-[10px] font-black uppercase tracking-wider block">
+                        Лимит объекта ({Math.round(budgetEvaluation.projectEval.percent)}%)
+                      </span>
+                      <span className="font-bold">
+                        {formatRub(budgetEvaluation.projectEval.spent)} / {formatRub(budgetEvaluation.projectEval.limit)}
+                        {budgetEvaluation.projectEval.status === 'overrun' &&
+                          ` (перерасход +${formatRub(budgetEvaluation.projectEval.overrun)})`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {budgetEvaluation.codeEval && budgetEvaluation.codeEval.limit !== null && (
+                  <div
+                    className={cn(
+                      'px-3.5 py-2 rounded-2xl border text-xs flex items-center gap-2 font-mono tabular-nums',
+                      budgetEvaluation.codeEval.status === 'overrun'
+                        ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
+                        : budgetEvaluation.codeEval.status === 'warning'
+                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                        : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                    )}
+                  >
+                    {budgetEvaluation.codeEval.status === 'ok' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                    )}
+                    <div>
+                      <span className="font-sans text-[10px] font-black uppercase tracking-wider block">
+                        Шифр {budgetCode} ({Math.round(budgetEvaluation.codeEval.percent)}%)
+                      </span>
+                      <span className="font-bold">
+                        {formatRub(budgetEvaluation.codeEval.spent)} / {formatRub(budgetEvaluation.codeEval.limit)}
+                        {budgetEvaluation.codeEval.status === 'overrun' &&
+                          ` (перерасход +${formatRub(budgetEvaluation.codeEval.overrun)})`}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {(budgetEvaluation.projectEval?.status === 'overrun' ||
+            budgetEvaluation.codeEval?.status === 'overrun') && (
+            <div className="px-4 py-2.5 rounded-2xl bg-red-50/80 dark:bg-red-950/30 border border-red-200 dark:border-red-800 flex items-center gap-2 text-xs font-semibold text-red-700 dark:text-red-300">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Внимание: сумма превышает сметный лимит. Отправка и согласование заявки не блокируются, перерасход отмечен для контроля.
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Partial Delivery / Forced Closure Status Banner */}
+      {isExistingRequest && (status === 'partial' || (status === 'delivered' && forceClosed)) && (
+        <div
+          className={cn(
+            'p-4 md:p-5 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4',
+            status === 'partial'
+              ? 'bg-amber-50/80 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800'
+              : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700'
+          )}
+        >
+          <div className="flex items-start gap-3">
+            <div
+              className={cn(
+                'p-2.5 rounded-2xl shrink-0',
+                status === 'partial'
+                  ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+              )}
+            >
+              <Truck className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-sm font-black text-slate-900 dark:text-white">
+                {status === 'partial'
+                  ? 'Поставка принята частично — ожидается довоз остатка'
+                  : 'Заявка закрыта принудительно без довоза остатка'}
+              </h4>
+              {status === 'partial' ? (
+                <p className="text-xs text-amber-800 dark:text-amber-200 mt-0.5 font-medium">
+                  Принято полностью позиций:{' '}
+                  {data.filter((d) => (d.actualDeliveredQuantity || 0) >= (Number(d.quantity) || 0)).length} из {data.length}.
+                  Вы можете принять следующую партию по УПД или закрыть заявку принудительно.
+                </p>
+              ) : (
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 font-medium">
+                  {deliveryType === 'forced_close' && forceCloseReason ? `Причина: ${forceCloseReason}` : 'Остаток не доставлялся.'}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {status === 'partial' && (
+            <button
+              type="button"
+              onClick={() => setDeliveryModalOpen(true)}
+              className="px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black uppercase tracking-wider transition-all shadow-sm cursor-pointer shrink-0 self-start sm:self-auto"
+            >
+              Принять довоз / Закрыть
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Table Grid */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-xl dark:shadow-none overflow-hidden min-h-[400px] transition-all" onPaste={handlePaste}>
         {isMobile ? (
@@ -1731,6 +2061,19 @@ export default function RequestForm() {
                         item.quantity <= 0 ? "border-red-200" : "border-slate-205 dark:border-slate-800"
                       )}
                     />
+                    {item.actualDeliveredQuantity !== undefined &&
+                      (status === 'partial' || status === 'delivered' || item.actualDeliveredQuantity > 0) && (
+                        <span
+                          className={cn(
+                            'block text-[10px] font-bold font-mono tabular-nums px-1 pt-0.5',
+                            item.actualDeliveredQuantity >= item.quantity
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          )}
+                        >
+                          Принято: {item.actualDeliveredQuantity} / {item.quantity}
+                        </span>
+                      )}
                   </div>
 
                   <div className="space-y-1">
@@ -1985,7 +2328,13 @@ export default function RequestForm() {
         <DeliveryModal
           isOpen={deliveryModalOpen}
           onClose={() => setDeliveryModalOpen(false)}
-          request={{ id, status }}
+          request={{
+            id,
+            status,
+            number: requestNumber,
+            companyId: requestCompanyId || profile?.companyId,
+            authorId,
+          }}
           items={data}
           profile={profile}
         />
@@ -2006,6 +2355,7 @@ export default function RequestForm() {
             workingByName: procurementUserName,
             procurementUserId,
             procurementUserName,
+            totalCost: canViewBudget ? (parseBudgetAmount(totalCostInput) ?? undefined) : undefined,
           }}
           profile={profile}
         />

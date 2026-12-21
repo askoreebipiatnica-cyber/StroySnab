@@ -15,7 +15,7 @@ import {
   createEmployeeAccount,
 } from '../lib/localClient';
 import { useAuth } from '../hooks/useAuth';
-import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Key, Phone, Briefcase, Pencil, Search, Trash2, Copy, Check } from 'lucide-react';
+import { Users as UsersIcon, Shield, User, Mail, Building2, Plus, X, Key, Phone, Briefcase, Pencil, Search, Trash2, Copy, Check, Coins } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useSearchParams } from 'react-router-dom';
 import { cn, generateSecurePassword } from '../lib/utils';
@@ -31,6 +31,7 @@ export default function Users() {
   const [newUserPosition, setNewUserPosition] = useState('');
   const [newUserRole, setNewUserRole] = useState('employee');
   const [newUserIsApprover, setNewUserIsApprover] = useState(false);
+  const [newUserCanViewBudget, setNewUserCanViewBudget] = useState(false);
   const [newUserAssignedProjects, setNewUserAssignedProjects] = useState<string[]>([]);
   const [generatedId, setGeneratedId] = useState('');
   const [generatedPassword, setGeneratedPassword] = useState('');
@@ -63,6 +64,7 @@ export default function Users() {
   const [editUserPosition, setEditUserPosition] = useState('');
   const [editUserRole, setEditUserRole] = useState('');
   const [editUserIsApprover, setEditUserIsApprover] = useState(false);
+  const [editUserCanViewBudget, setEditUserCanViewBudget] = useState(false);
   const [editUserAssignedProjects, setEditUserAssignedProjects] = useState<string[]>([]);
 
   const [projectsList, setProjectsList] = useState<any[]>([]);
@@ -275,6 +277,7 @@ export default function Users() {
         position: newUserPosition.trim(),
         role: safeRole,
         isApprover: newUserIsApprover,
+        canViewBudget: safeRole === 'admin' ? true : newUserCanViewBudget,
         companyId: targetCompanyId,
         customId: generatedId,
         createdAt: nowIso,
@@ -300,6 +303,8 @@ export default function Users() {
       setNewUserPhone('+7');
       setNewUserPersonalEmail('');
       setNewUserPosition('');
+      setNewUserIsApprover(false);
+      setNewUserCanViewBudget(false);
       setNewUserAssignedProjects([]);
       setGeneratedId('');
       setGeneratedPassword('');
@@ -355,6 +360,7 @@ export default function Users() {
     setEditUserPosition(user.position || '');
     setEditUserRole(user.role || 'employee');
     setEditUserIsApprover(user.isApprover || false);
+    setEditUserCanViewBudget(Boolean(user.canViewBudget));
     setEditUserAssignedProjects(user.assignedProjectIds || []);
     
     // Fetch projects for the user's actual company
@@ -395,6 +401,7 @@ export default function Users() {
         position: editUserPosition,
         role: editUserRole,
         isApprover: editUserIsApprover,
+        canViewBudget: editUserRole === 'admin' || editUserRole === 'super_admin' ? true : editUserCanViewBudget,
         assignedProjectIds: editUserAssignedProjects,
         updatedAt: new Date().toISOString()
       });
@@ -443,6 +450,8 @@ export default function Users() {
               setNewUserPhone('+7');
               setNewUserPersonalEmail('');
               setNewUserPosition('');
+              setNewUserIsApprover(false);
+              setNewUserCanViewBudget(false);
               setNewUserAssignedProjects([]);
               setGeneratedId('');
               setGeneratedPassword('');
@@ -645,6 +654,25 @@ export default function Users() {
                 </label>
               </div>
 
+              <div className="flex items-start gap-3 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border dark:border-slate-800 transition-colors">
+                <input 
+                  type="checkbox"
+                  id="editCanViewBudget"
+                  checked={editUserRole === 'admin' || editUserRole === 'super_admin' ? true : editUserCanViewBudget}
+                  disabled={editUserRole === 'admin' || editUserRole === 'super_admin'}
+                  onChange={e => setEditUserCanViewBudget(e.target.checked)}
+                  className="w-5 h-5 mt-0.5 rounded border-slate-300 dark:border-slate-700 text-primary-900 focus:ring-primary-900 disabled:opacity-60 cursor-pointer"
+                />
+                <label htmlFor="editCanViewBudget" className="flex-1 cursor-pointer">
+                  <span className="text-sm font-black text-slate-700 dark:text-slate-300 uppercase tracking-tight block">
+                    Видит сметные бюджеты и лимиты
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium block mt-0.5 leading-snug">
+                    Для бухгалтеров, экономистов, руководства снабжения и директоров. Сотрудники на площадке без этой галочки суммы не видят.
+                  </span>
+                </label>
+              </div>
+
               <div className="pt-4">
                 <button 
                   type="submit"
@@ -826,6 +854,25 @@ export default function Users() {
                 </label>
               </div>
 
+              <div className="flex items-start gap-3 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border dark:border-slate-800 transition-colors">
+                <input 
+                  type="checkbox"
+                  id="newCanViewBudget"
+                  checked={newUserRole === 'admin' ? true : newUserCanViewBudget}
+                  disabled={newUserRole === 'admin'}
+                  onChange={e => setNewUserCanViewBudget(e.target.checked)}
+                  className="w-5 h-5 mt-0.5 rounded border-slate-300 dark:border-slate-700 text-primary-900 focus:ring-primary-900 disabled:opacity-60 cursor-pointer"
+                />
+                <label htmlFor="newCanViewBudget" className="flex-1 cursor-pointer">
+                  <span className="text-sm font-black text-slate-700 dark:text-slate-300 uppercase tracking-tight block">
+                    Видит сметные бюджеты и лимиты
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium block mt-0.5 leading-snug">
+                    Для бухгалтеров, экономистов, руководства снабжения и директоров. Сотрудники на площадке без этой галочки суммы не видят.
+                  </span>
+                </label>
+              </div>
+
               <div className="pt-4 flex flex-col gap-3 text-center">
                 <button 
                   type="submit"
@@ -976,12 +1023,20 @@ export default function Users() {
                 </div>
               )}
 
-              {u.isApprover && (
-                <div className="flex items-center gap-1.5 mt-2 px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/10 text-emerald-600 dark:text-emerald-400 rounded-lg border border-emerald-100/50 dark:border-emerald-900/20 shadow-xs transition-colors">
-                  <Shield className="w-3 h-3" />
-                  <span className="text-[9px] font-black uppercase tracking-widest leading-none">Согласователь</span>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {u.isApprover && (
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 dark:bg-emerald-900/10 text-emerald-700 dark:text-emerald-400 rounded-lg border border-emerald-100 dark:border-emerald-900/30">
+                    <Shield className="w-3 h-3" />
+                    <span className="text-[9px] font-black uppercase tracking-widest leading-none">Согласователь</span>
+                  </div>
+                )}
+                {(u.canViewBudget || u.role === 'admin' || u.role === 'super_admin') && (
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 rounded-lg border border-amber-200/70 dark:border-amber-800/40">
+                    <Coins className="w-3 h-3" />
+                    <span className="text-[9px] font-black uppercase tracking-widest leading-none">Смета и бюджеты</span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           );

@@ -37,7 +37,7 @@
 
 ### 1. Скачайте проект с GitHub
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git snab-expert
+git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git snab-expert
 cd snab-expert
 ```
 
@@ -88,7 +88,7 @@ node -v   # Должно вывести v22.x.x
 ```bash
 sudo mkdir -p /opt/snab-expert
 sudo chown $USER:$USER /opt/snab-expert
-git clone https://github.com/<your-username>/<your-repo>.git /opt/snab-expert
+git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git /opt/snab-expert
 cd /opt/snab-expert
 
 cp .env.example .env

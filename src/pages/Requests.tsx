@@ -42,9 +42,19 @@ import {
   Layers,
   Receipt,
   UserCog,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Coins,
+  AlertTriangle
 } from 'lucide-react';
 import { formatDate, cn, sanitizeSpreadsheetCell } from '../lib/utils';
+import {
+  canProfileViewBudget,
+  formatRub,
+  evaluateBudget,
+  calculateProjectSpend,
+  normalizeBudgetCodeKey,
+  parseBudgetAmount,
+} from '../lib/budget';
 import { downloadRequestTemplate } from '../lib/excelImport';
 import { createNotification } from '../lib/notifications';
 import { toast } from 'react-hot-toast';
@@ -99,8 +109,10 @@ function StatusBadge({ status, statusColors, statusLabels, className }: StatusBa
 
 export default function Requests() {
   const { profile, selectedCompanyId } = useAuth();
+  const canViewBudget = canProfileViewBudget(profile);
   const [requests, setRequests] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
+  const [budgetCodes, setBudgetCodes] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [requestSupplierMap, setRequestSupplierMap] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
@@ -375,8 +387,9 @@ export default function Requests() {
     
     const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
     const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
-    const projectCacheKey = `projects_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
-    const requestsCacheKey = `requests_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}`;
+    const budgetSuffix = canViewBudget ? 'b1' : 'b0';
+    const projectCacheKey = `projects_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}_${budgetSuffix}`;
+    const requestsCacheKey = `requests_${isSuperWithAll ? 'all' : targetCompId}_${profile.role}_${budgetSuffix}`;
 
     // Load projects from cache if exists
     const cachedProjects = localStorage.getItem(projectCacheKey);
@@ -500,8 +513,24 @@ export default function Requests() {
       handleFirestoreError(error, OperationType.GET, 'requests');
     });
 
+    // Fetch budget codes only when user is authorized to inspect budget limits
+    if (canViewBudget) {
+      const codesQ = isSuperWithAll
+        ? query(collection(db, 'budget_codes'))
+        : query(collection(db, 'budget_codes'), where('companyId', '==', targetCompId));
+      getDocs(codesQ)
+        .then(codeSnap => {
+          setBudgetCodes(codeSnap.docs.map(d => ({ id: d.id, ...d.data() })));
+        })
+        .catch(() => {
+          setBudgetCodes([]);
+        });
+    } else {
+      setBudgetCodes([]);
+    }
+
     return () => unsubscribe();
-  }, [profile, selectedCompanyId]);
+  }, [profile, selectedCompanyId, canViewBudget]);
 
   // Background lazy-fetch for items' supplier names on requests that lack top-level supplier info
   useEffect(() => {
@@ -596,6 +625,40 @@ export default function Requests() {
     return counts;
   }, [requests, requestSupplierMap]);
 
+  const budgetHealthByProject = useMemo(() => {
+    if (!canViewBudget) return {} as Record<string, { projectStatus: string; byCodeStatus: Record<string, string> }>;
+    const map: Record<string, { projectStatus: string; byCodeStatus: Record<string, string> }> = {};
+    projects.forEach(p => {
+      const spend = calculateProjectSpend(requests, p.id, p.baseCode);
+      const projEval = evaluateBudget(spend.projectSpent, p.budgetLimit);
+      const byCodeStatus: Record<string, string> = {};
+      budgetCodes
+        .filter(bc => bc.projectId === p.id)
+        .forEach(bc => {
+          const normKey = normalizeBudgetCodeKey(bc.code, p.baseCode);
+          const codeSpent = normKey ? (spend.byCode[normKey] ?? 0) : 0;
+          const codeEval = evaluateBudget(codeSpent, bc.budgetLimit);
+          if (normKey && codeEval.status !== 'none') {
+            byCodeStatus[normKey] = codeEval.status;
+          }
+        });
+      map[p.id] = { projectStatus: projEval.status, byCodeStatus };
+    });
+    return map;
+  }, [canViewBudget, projects, requests, budgetCodes]);
+
+  const getRequestBudgetAlert = (request: any): 'overrun' | 'warning' | null => {
+    if (!canViewBudget || !request || request.status === 'draft' || request.status === 'rejected') return null;
+    const info = budgetHealthByProject[request.projectId];
+    if (!info) return null;
+    const projObj = projects.find(p => p.id === request.projectId);
+    const normCode = normalizeBudgetCodeKey(request.budgetCode, projObj?.baseCode);
+    const codeStatus = normCode ? info.byCodeStatus[normCode] : undefined;
+    if (info.projectStatus === 'overrun' || codeStatus === 'overrun') return 'overrun';
+    if (info.projectStatus === 'warning' || codeStatus === 'warning') return 'warning';
+    return null;
+  };
+
   const exportToExcel = () => {
     const listToExport = filteredRequests.length > 0 ? filteredRequests : requests;
     const ws = XLSX.utils.json_to_sheet(listToExport.map(r => {
@@ -615,6 +678,9 @@ export default function Requests() {
         'Проект': sanitizeSpreadsheetCell(r.projectName),
         'Поставщики': sanitizeSpreadsheetCell(suppliersStr || 'Не указан'),
         'Шифр': sanitizeSpreadsheetCell(r.budgetCode),
+        ...(canViewBudget
+          ? { 'Сумма (₽)': parseBudgetAmount(r.totalCost) ?? '' }
+          : {}),
         'Автор': sanitizeSpreadsheetCell(r.authorName),
         'Дата создания': sanitizeSpreadsheetCell(formatDate(r.createdAt || r.date)),
         'Дата поставки': sanitizeSpreadsheetCell(r.deliveryDate ? formatDate(r.deliveryDate) : '')
@@ -631,6 +697,7 @@ export default function Requests() {
     approved: 'bg-emerald-100 text-emerald-600',
     working: 'bg-blue-100 text-blue-600 border border-blue-200 shadow-sm shadow-blue-50/50',
     ordered: 'bg-indigo-100 text-indigo-600',
+    partial: 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
     delivered: 'bg-blue-100 text-blue-800',
     rejected: 'bg-red-100 text-red-600',
   };
@@ -641,6 +708,7 @@ export default function Requests() {
     approved: 'Согласовано',
     working: 'В работе (Снабжение)',
     ordered: 'Заказано',
+    partial: 'Частично доставлено',
     delivered: 'Доставлено',
     rejected: 'Отклонено',
   };
@@ -917,7 +985,7 @@ export default function Requests() {
       targets = selectedRequests.filter(r => r.status === 'pending');
       statusMsg = 'Согласование';
     } else if (action === 'rejected') {
-      const targetsToReject = selectedRequests.filter(r => r.status !== 'rejected' && r.status !== 'delivered');
+      const targetsToReject = selectedRequests.filter(r => r.status !== 'rejected' && r.status !== 'delivered' && r.status !== 'partial');
       if (targetsToReject.length === 0) {
         toast.error('Нет подходящих заявок для отклонения');
         return;
@@ -1036,15 +1104,17 @@ export default function Requests() {
 
   const rowHeights = useMemo(() => {
     return filteredRequests.map((request) => {
-      const hasManyActions = request.status === 'working' || request.status === 'ordered';
+      const hasManyActions = request.status === 'working' || request.status === 'ordered' || request.status === 'partial';
       const hasAssignee = Boolean(request.procurementUserName || request.workingByName);
+      const hasBudgetLine = canViewBudget && (request.totalCost !== undefined && request.totalCost !== null);
       if (isMobile) {
         // Safe dynamic height calculation for mobile rows
         const baseMobileHeight =
-          185 +
+          188 +
           (request.deliveryDate ? 18 : 0) +
           (hasAssignee ? 20 : 0) +
-          (hasManyActions ? 44 : 0);
+          (hasBudgetLine ? 22 : 0) +
+          (hasManyActions ? 46 : 0);
         if (expandedId === request.id) {
           const isCurrentRequestItems = expandedItemsRequestId === request.id;
           const expandedHeight = (itemsLoading || !isCurrentRequestItems)
@@ -1054,7 +1124,7 @@ export default function Requests() {
         }
         return baseMobileHeight;
       }
-      const baseHeight = hasManyActions ? 124 : (hasAssignee || request.deliveryDate ? 104 : 94);
+      const baseHeight = hasManyActions ? 132 : (hasAssignee || request.deliveryDate || hasBudgetLine ? 112 : 96);
       if (expandedId === request.id) {
         // Safe dynamic height calculation for expanded row
         const isCurrentRequestItems = expandedItemsRequestId === request.id;
@@ -1065,7 +1135,7 @@ export default function Requests() {
       }
       return baseHeight; // Standard row height on desktop
     });
-  }, [filteredRequests, expandedId, expandedItems, expandedItemsRequestId, itemsLoading, isMobile]);
+  }, [filteredRequests, expandedId, expandedItems, expandedItemsRequestId, itemsLoading, isMobile, canViewBudget]);
 
   const { offsets, totalHeight } = useMemo(() => {
     const offsets: number[] = [];
@@ -1648,6 +1718,20 @@ export default function Requests() {
                               </span>
                             </>
                           )}
+                          {canViewBudget && (request.totalCost !== undefined && request.totalCost !== null) && (
+                            <>
+                              <span className="text-slate-300 dark:text-slate-750 font-normal">•</span>
+                              <span className="inline-flex items-center gap-1 font-mono font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+                                <Coins className="w-3 h-3 text-amber-500" />
+                                {formatRub(parseBudgetAmount(request.totalCost))}
+                              </span>
+                            </>
+                          )}
+                          {canViewBudget && getRequestBudgetAlert(request) === 'overrun' && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
+                              <AlertTriangle className="w-2.5 h-2.5" /> Перерасход
+                            </span>
+                          )}
                         </div>
 
                         {/* Approver indicators and call-to-action trigger row */}
@@ -1720,7 +1804,7 @@ export default function Requests() {
                           </div>
 
                           {/* Secondary specific statuses: В снабжение, Счет/КП, Переназначить, Заказать, УПД... */}
-                          {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || canDeleteRequest(request)) && (
+                          {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || request.status === 'partial' || canDeleteRequest(request)) && (
                             <div className="flex flex-wrap gap-2 items-center justify-end mt-1">
                               {request.status === 'approved' && (
                                 <button 
@@ -1732,7 +1816,7 @@ export default function Requests() {
                                 </button>
                               )}
 
-                              {(request.status === 'working' || request.status === 'ordered') && canManageProcurementRequest(request) && (
+                              {(request.status === 'working' || request.status === 'ordered' || request.status === 'partial') && canManageProcurementRequest(request) && (
                                 <>
                                   <button
                                     onClick={() => handleOpenProcurement(request)}
@@ -1762,14 +1846,19 @@ export default function Requests() {
                                 </button>
                               )}
 
-                              {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
+                              {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || request.status === 'partial' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
                                 <button 
                                   onClick={() => handleOpenDelivery(request)}
-                                  className="px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white font-black text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 cursor-pointer transition-all active:scale-95 whitespace-nowrap min-h-[38px] flex-1 justify-center"
-                                  title="Подтвердить получение и загрузить УПД"
+                                  className={cn(
+                                    'px-3 py-2 text-white font-black text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 cursor-pointer transition-all active:scale-95 whitespace-nowrap min-h-[38px] flex-1 justify-center',
+                                    request.status === 'partial'
+                                      ? 'bg-amber-600 hover:bg-amber-700'
+                                      : 'bg-sky-600 hover:bg-sky-700'
+                                  )}
+                                  title={request.status === 'partial' ? 'Принять довоз по УПД или закрыть принудительно' : 'Подтвердить получение и загрузить УПД'}
                                 >
                                   <PackageCheck className="w-4 h-4" />
-                                  <span>Загрузить УПД</span>
+                                  <span>{request.status === 'partial' ? 'Принять довоз' : 'Загрузить УПД'}</span>
                                 </button>
                               )}
 
@@ -1807,7 +1896,7 @@ export default function Requests() {
                             <span className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest leading-none mt-0.5">{formatDate(request.date)}</span>
                           </div>
 
-                          <div className="flex flex-col min-w-0">
+                          <div className="flex flex-col min-w-0 gap-1">
                             <Link
                               to={`/requests/${request.id}`}
                               onClick={(e) => e.stopPropagation()}
@@ -1815,6 +1904,26 @@ export default function Requests() {
                             >
                               {request.title || 'Без названия'}
                             </Link>
+                            {canViewBudget && (request.totalCost !== undefined && request.totalCost !== null || getRequestBudgetAlert(request)) && (
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {request.totalCost !== undefined && request.totalCost !== null && (
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-slate-700 dark:text-slate-300 tabular-nums">
+                                    <Coins className="w-3 h-3 text-amber-500" />
+                                    {formatRub(parseBudgetAmount(request.totalCost))}
+                                  </span>
+                                )}
+                                {getRequestBudgetAlert(request) === 'overrun' && (
+                                  <span className="inline-flex items-center gap-0.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
+                                    <AlertTriangle className="w-2.5 h-2.5" /> Перерасход
+                                  </span>
+                                )}
+                                {getRequestBudgetAlert(request) === 'warning' && (
+                                  <span className="inline-flex items-center gap-0.5 text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                                    <AlertTriangle className="w-2.5 h-2.5" /> ≥90% лимита
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex flex-col min-w-0">
@@ -1923,7 +2032,7 @@ export default function Requests() {
                                 <span className="lg:hidden">Работа</span>
                               </button>
                             )}
-                            {(request.status === 'working' || request.status === 'ordered') && canManageProcurementRequest(request) && (
+                            {(request.status === 'working' || request.status === 'ordered' || request.status === 'partial') && canManageProcurementRequest(request) && (
                               <>
                                 <button
                                   onClick={(e) => {
@@ -1961,17 +2070,22 @@ export default function Requests() {
                                 <span>Заказать</span>
                               </button>
                             )}
-                            {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
+                            {(request.status === 'approved' || request.status === 'working' || request.status === 'ordered' || request.status === 'partial' || (profile?.role === 'super_admin' && request.status === 'pending')) && (
                               <button 
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleOpenDelivery(request);
                                 }}
-                                className="px-2 py-1 bg-sky-600 hover:bg-sky-700 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                                title="Доставлено (Подтвердить получение и загрузить УПД)"
+                                className={cn(
+                                  'px-2 py-1 text-white font-bold text-[10px] uppercase tracking-wider rounded-lg shadow-sm flex items-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap',
+                                  request.status === 'partial'
+                                    ? 'bg-amber-600 hover:bg-amber-700'
+                                    : 'bg-sky-600 hover:bg-sky-700'
+                                )}
+                                title={request.status === 'partial' ? 'Принять довоз по УПД или закрыть принудительно' : 'Доставлено (Подтвердить получение и загрузить УПД)'}
                               >
                                 <PackageCheck className="w-3.5 h-3.5" />
-                                <span>Доставлено</span>
+                                <span>{request.status === 'partial' ? 'Принять довоз' : 'Доставлено'}</span>
                               </button>
                             )}
                             {canDeleteRequest(request) && (
@@ -1986,7 +2100,7 @@ export default function Requests() {
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            {request.status !== 'pending' && request.status !== 'approved' && request.status !== 'working' && request.status !== 'ordered' && !canDeleteRequest(request) && (
+                            {request.status !== 'pending' && request.status !== 'approved' && request.status !== 'working' && request.status !== 'ordered' && request.status !== 'partial' && !canDeleteRequest(request) && (
                               <span className="text-[10px] text-slate-400 dark:text-slate-500 font-black uppercase tracking-wider italic">Нет действий</span>
                             )}
                           </div>
@@ -2031,8 +2145,17 @@ export default function Requests() {
                                           Поставщик: {item.supplierName}
                                         </span>
                                       )}
-                                      {request.status === 'delivered' && item.actualDeliveredQuantity !== undefined && (
-                                        <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">Принято: {item.actualDeliveredQuantity} {item.unit || 'шт'}</span>
+                                      {(request.status === 'delivered' || request.status === 'partial' || (item.actualDeliveredQuantity || 0) > 0) && item.actualDeliveredQuantity !== undefined && (
+                                        <span
+                                          className={cn(
+                                            'text-[10px] font-bold font-mono tabular-nums',
+                                            item.actualDeliveredQuantity >= item.quantity
+                                              ? 'text-emerald-600 dark:text-emerald-400'
+                                              : 'text-amber-600 dark:text-amber-400'
+                                          )}
+                                        >
+                                          Принято: {item.actualDeliveredQuantity} / {item.quantity} {item.unit || 'шт'}
+                                        </span>
                                       )}
                                     </div>
                                     <div className="text-right">
@@ -2237,7 +2360,7 @@ export default function Requests() {
                 title="Отклонить выбранные заявки"
               >
                 <X className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                <span>Отклонить ({requests.filter(r => selectedIds.includes(r.id) && r.status !== 'rejected' && r.status !== 'delivered').length})</span>
+                <span>Отклонить ({requests.filter(r => selectedIds.includes(r.id) && r.status !== 'rejected' && r.status !== 'delivered' && r.status !== 'partial').length})</span>
               </button>
 
               {/* Delete Action */}

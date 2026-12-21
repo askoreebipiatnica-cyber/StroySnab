@@ -23,6 +23,7 @@ export interface UserProfile {
   fullName: string;
   role: UserRole;
   isApprover?: boolean;
+  canViewBudget?: boolean;
   companyId: string;
   assignedProjectIds?: string[];
   customId?: string;

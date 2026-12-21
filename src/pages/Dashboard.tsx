@@ -201,7 +201,7 @@ export default function Dashboard() {
       const nextStats = {
         total: data.length,
         pending: data.filter(r => r.status === 'pending').length,
-        approved: data.filter(r => ['approved', 'working', 'ordered', 'delivered'].includes(r.status || '')).length,
+        approved: data.filter(r => ['approved', 'working', 'ordered', 'partial', 'delivered'].includes(r.status || '')).length,
         rejected: data.filter(r => r.status === 'rejected').length
       };
       setStats(nextStats);

@@ -37,7 +37,7 @@ The fastest and cleanest way to deploy on any Linux VPS, NAS, or corporate serve
 
 ### 1. Download the repository
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git snab-expert
+git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git snab-expert
 cd snab-expert
 ```
 
@@ -89,7 +89,7 @@ node -v   # Should print v22.x.x
 ```bash
 sudo mkdir -p /opt/snab-expert
 sudo chown $USER:$USER /opt/snab-expert
-git clone https://github.com/<your-username>/<your-repo>.git /opt/snab-expert
+git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git /opt/snab-expert
 cd /opt/snab-expert
 
 cp .env.example .env

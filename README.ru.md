@@ -137,7 +137,7 @@
 
 ```bash
 # 1. Скачайте проект с GitHub
-git clone https://github.com/<your-username>/<your-repo>.git snab-expert
+git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git snab-expert
 cd snab-expert
 
 # 2. Создайте .env и сгенерируйте постоянный ключ сессий (чтобы не разлогинивало при перезапуске)
@@ -163,7 +163,7 @@ curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # 2. Скачайте, настройте и соберите проект
-git clone https://github.com/<your-username>/<your-repo>.git /opt/snab-expert
+git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git /opt/snab-expert
 cd /opt/snab-expert
 cp .env.example .env
 echo "SESSION_SECRET=$(openssl rand -hex 32)" >> .env

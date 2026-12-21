@@ -543,6 +543,28 @@ export const RU_TO_EN_EXACT: Record<string, string> = {
     'Select the "Material Name" column to see the preview',
   'Не найдено строк с заполненным наименованием': 'No rows found with a filled material name',
   'Скачать шаблон заявки': 'Download Request Template',
+
+  // v2.2.0 Budget limits, confidentiality & accumulative partial delivery
+  'Частично доставлено': 'Partially Delivered',
+  'Принять довоз': 'Receive Balance',
+  'Принять довоз / Закрыть': 'Receive Balance / Close',
+  'Приёмка довоза / Закрытие': 'Balance Receipt / Close',
+  'Довоз частями': 'Partial Balance Receipt',
+  'Довезти всё (100%)': 'Receive Full Balance (100%)',
+  'Закрыть без довоза': 'Force Close (No Balance)',
+  'Сметный бюджет': 'Project Budget',
+  'Сметный лимит объекта (₽)': 'Project Budget Limit (RUB)',
+  'Контроль сметных лимитов по шифрам': 'Budget Limits by Code',
+  'Настроить лимиты и шифры': 'Configure Limits & Codes',
+  'Сумма заявки по счёту / смете (₽)': 'Request Amount / Estimate (RUB)',
+  'Сумма по счёту / КП (₽)': 'Invoice / Quote Amount (RUB)',
+  'Сохранить сумму': 'Save Amount',
+  'Перерасход': 'Overrun',
+  'Лимит не задан': 'No limit set',
+  'Без лимита': 'No limit',
+  'Видит сметные бюджеты и лимиты': 'Can view project budgets & limits',
+  'Смета и бюджеты': 'Budgets & Estimates',
+  'Смета и лимиты': 'Budgets & Limits',
 };
 
 const PATTERN_REPLACEMENTS: Array<[RegExp, string]> = [

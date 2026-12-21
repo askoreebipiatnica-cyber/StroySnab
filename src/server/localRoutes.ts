@@ -195,6 +195,97 @@ function canReadDocument(
   return docCompanyId === user.companyId;
 }
 
+function canUserViewBudget(user: VerifiedRequestUser | null): boolean {
+  if (!user) return false;
+  if (user.role === "admin" || user.role === "super_admin") return true;
+  const profileDoc = getDocument("users", user.uid);
+  return profileDoc?.data?.canViewBudget === true;
+}
+
+function sanitizeDocDataForUser(
+  user: VerifiedRequestUser | null,
+  collectionPath: string,
+  data: Record<string, any>
+): Record<string, any> {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  if (canUserViewBudget(user)) return data;
+
+  if (collectionPath === "projects") {
+    if ("budgetLimit" in data || "budgetCodeLimits" in data) {
+      const copy = { ...data };
+      delete copy.budgetLimit;
+      delete copy.budgetCodeLimits;
+      return copy;
+    }
+  } else if (collectionPath === "budget_codes") {
+    if ("budgetLimit" in data) {
+      const copy = { ...data };
+      delete copy.budgetLimit;
+      return copy;
+    }
+  } else if (collectionPath === "requests") {
+    if ("totalCost" in data || "budgetOverrunAmount" in data) {
+      const copy = { ...data };
+      delete copy.totalCost;
+      delete copy.budgetOverrunAmount;
+      return copy;
+    }
+  }
+  return data;
+}
+
+function parseNonNegativeMoney(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const num = typeof value === "number" ? value : Number(String(value).replace(/\s+/g, "").replace(",", "."));
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.round(num * 100) / 100;
+}
+
+function sanitizeBudgetWritePayload(
+  user: VerifiedRequestUser,
+  collectionPath: string,
+  payload: Record<string, any> | undefined,
+  existingData: Record<string, any> | undefined,
+  isOverwriteSet: boolean
+): void {
+  if (!payload) return;
+
+  if (canUserViewBudget(user)) {
+    if (collectionPath === "projects" && "budgetLimit" in payload) {
+      payload.budgetLimit = parseNonNegativeMoney(payload.budgetLimit);
+    }
+    if (collectionPath === "budget_codes" && "budgetLimit" in payload) {
+      payload.budgetLimit = parseNonNegativeMoney(payload.budgetLimit);
+    }
+    if (collectionPath === "requests" && "totalCost" in payload) {
+      payload.totalCost = parseNonNegativeMoney(payload.totalCost);
+    }
+    return;
+  }
+
+  // Non-budget users cannot write, alter, or erase confidential monetary fields
+  if (collectionPath === "projects") {
+    delete payload.budgetLimit;
+    delete payload.budgetCodeLimits;
+    if (isOverwriteSet && existingData) {
+      if (existingData.budgetLimit !== undefined) payload.budgetLimit = existingData.budgetLimit;
+      if (existingData.budgetCodeLimits !== undefined) payload.budgetCodeLimits = existingData.budgetCodeLimits;
+    }
+  } else if (collectionPath === "budget_codes") {
+    delete payload.budgetLimit;
+    if (isOverwriteSet && existingData && existingData.budgetLimit !== undefined) {
+      payload.budgetLimit = existingData.budgetLimit;
+    }
+  } else if (collectionPath === "requests") {
+    delete payload.totalCost;
+    delete payload.budgetOverrunAmount;
+    if (isOverwriteSet && existingData) {
+      if (existingData.totalCost !== undefined) payload.totalCost = existingData.totalCost;
+      if (existingData.budgetOverrunAmount !== undefined) payload.budgetOverrunAmount = existingData.budgetOverrunAmount;
+    }
+  }
+}
+
 function canWriteDocument(
   user: VerifiedRequestUser,
   collectionPath: string,
@@ -210,7 +301,7 @@ function canWriteDocument(
     return { ok: false, reason: "Cross-company write denied" };
   }
 
-  // Prevent role escalation to super_admin by non-super-admins
+  // Prevent role or privilege escalation by non-admins
   if (collectionPath === "users") {
     if (!isAdmin && docId !== user.uid) {
       return { ok: false, reason: "Admin role required to modify other users" };
@@ -220,6 +311,23 @@ function canWriteDocument(
     }
     if (!isAdmin && data?.role && data.role !== user.role) {
       return { ok: false, reason: "Cannot escalate own role" };
+    }
+    if (!isAdmin && data) {
+      const existingUser = getDocument("users", docId);
+      if ("canViewBudget" in data) {
+        const nextBudgetFlag = Boolean(data.canViewBudget);
+        const currentBudgetFlag = Boolean(existingUser?.data?.canViewBudget);
+        if (nextBudgetFlag !== currentBudgetFlag) {
+          return { ok: false, reason: "Admin role required to modify budget visibility permission" };
+        }
+      }
+      if ("isApprover" in data) {
+        const nextApproverFlag = Boolean(data.isApprover);
+        const currentApproverFlag = Boolean(existingUser?.data?.isApprover);
+        if (nextApproverFlag !== currentApproverFlag) {
+          return { ok: false, reason: "Admin role required to modify approver permission" };
+        }
+      }
     }
   }
 
@@ -545,7 +653,7 @@ export function registerLocalRoutes(
     return res.json({
       exists: true,
       id: stored.id,
-      data: stored.data,
+      data: sanitizeDocDataForUser(user, col, stored.data),
     });
   });
 
@@ -582,7 +690,7 @@ export function registerLocalRoutes(
       docs: docs.map((d) => ({
         id: d.id,
         collectionPath: d.collectionPath,
-        data: d.data,
+        data: sanitizeDocDataForUser(user, d.collectionPath, d.data),
       })),
     });
   });
@@ -629,6 +737,8 @@ export function registerLocalRoutes(
       return res.status(403).json({ error: check.reason || "Missing or insufficient permissions" });
     }
 
+    sanitizeBudgetWritePayload(user, col, payload, existing?.data, mode !== "update" && !merge);
+
     const saved =
       mode === "update"
         ? updateDocument(col, resolvedDocId, payload)
@@ -640,7 +750,7 @@ export function registerLocalRoutes(
 
     return res.json({
       id: saved.id,
-      data: saved.data,
+      data: sanitizeDocDataForUser(user, col, saved.data),
     });
   });
 
@@ -708,6 +818,10 @@ export function registerLocalRoutes(
       const check = canWriteDocument(user, col, docId, targetCompanyId, dataObj);
       if (!check.ok) {
         return res.status(403).json({ error: check.reason || "Missing or insufficient permissions" });
+      }
+
+      if (opType !== "delete") {
+        sanitizeBudgetWritePayload(user, col, dataObj, existing?.data, opType === "set" && !raw.merge);
       }
 
       validatedOps.push({
