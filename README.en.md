@@ -75,9 +75,9 @@ If you want 24/7 access from construction sites without leaving an office PC tur
 
 ---
 
-## 🧭 Beginner-Friendly Step-by-Step Installation
+## 🧭 Step-by-Step Instructions
 
-### Method 1: Windows PC (Easiest — No Coding Required)
+### Method 1: Windows PC (Simplest)
 
 1. **Install Node.js 22 LTS**
    - Go to **[https://nodejs.org/](https://nodejs.org/)**.
