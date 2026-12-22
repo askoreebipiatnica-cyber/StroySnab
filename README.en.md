@@ -22,8 +22,7 @@
 <h3>A simple, practical tool for creating, tracking, and managing construction supply requests</h3>
 
 <p>
-  The goal of this project is <b>not</b> to compete with giant commercial suites like Cynteka.<br />
-  It is simply a <b>comfortable, everyday self-hosted app</b> that solves real site-to-office work:<br />
+  <b>A comfortable, straightforward self-hosted tool</b> that handles everyday site-to-office work:<br />
   create request → approve → assign to procurement → discuss in chat → receive delivery docs (including partial shipments) → export to Excel.
 </p>
 
