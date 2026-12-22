@@ -1,156 +1,203 @@
 <div align="center">
 
-<img src="./src/assets/images/snab_expert_banner_clean_1797371340637.jpg" alt="Snab-Expert — Practical Construction Request Manager" width="900" />
+<img src="./src/assets/images/snab_expert_banner_clean_1797371340637.jpg" alt="Снаб-Эксперт — Удобная программа для строительных заявок" width="900" />
 
 <br />
 <br />
 
 <p>
   <a href="./README.md">
-    <img src="https://img.shields.io/badge/%F0%9F%87%AC%F0%9F%87%A7_English-Active-0ea5e9?style=for-the-badge" alt="English Version" />
+    <img src="https://img.shields.io/badge/%F0%9F%87%B7%F0%9F%87%BA_%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-%D0%90%D0%BA%D1%82%D0%B8%D0%B2%D0%BD%D0%BE-0ea5e9?style=for-the-badge" alt="Русская версия (Активно)" />
   </a>
   &nbsp;
-  <a href="./README.ru.md">
-    <img src="https://img.shields.io/badge/%F0%9F%87%B7%F0%9F%87%BA_%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-1e293b?style=for-the-badge" alt="Русская версия" />
+  <a href="./README.en.md">
+    <img src="https://img.shields.io/badge/%F0%9F%87%AC%F0%9F%87%A7_Eng_version-Switch-1e293b?style=for-the-badge" alt="Eng version" />
   </a>
   &nbsp;
   <a href="./GUIDE_FAQ.ru.md">
-    <img src="https://img.shields.io/badge/%F0%9F%93%96_Guide_%26_FAQ_(RU)-Open-10b981?style=for-the-badge" alt="Detailed User Guide and FAQ (Russian)" />
+    <img src="https://img.shields.io/badge/%F0%9F%93%96_%D0%93%D0%B0%D0%B9%D0%B4_%D0%B8_FAQ-%D0%9A%D0%B0%D0%BA_%D0%BF%D0%BE%D0%BB%D1%8C%D0%B7%D0%BE%D0%B2%D0%B0%D1%82%D1%8C%D1%81%D1%8F-10b981?style=for-the-badge" alt="Полное руководство пользователя и FAQ" />
   </a>
 </p>
 
-<h3>A simple, practical tool for creating, tracking, and managing construction supply requests</h3>
+<h3>Простая и удобная программа для создания, отслеживания и работы со строительными заявками</h3>
 
 <p>
-  The goal of this project is <b>not</b> to compete with giant commercial suites like Cynteka.<br />
-  It is simply a <b>comfortable, everyday self-hosted app</b> that solves real site-to-office work:<br />
-  create request → approve → assign to procurement → discuss in chat → receive delivery docs (including partial shipments) → export to Excel.
+  У меня не было задачи состязаться с большими коммерческими системами вроде Сынтеки.<br />
+  Хотелось сделать <b>удобный, понятный и свой инструмент</b>, который просто решает повседневные задачи на стройке и в офисе:<br />
+  оформить заявку → согласовать → передать снабжению → обсудить в чате → принять по УПД (включая частичный довоз) → выгрузить Excel.
 </p>
 
 <p>
-  <b>Runs on your own PC or server</b> — built-in local <b>SQLite</b> database, zero subscriptions, zero cloud lock-in.
+  <b>Всё работает на вашем компьютере или сервере</b> — без подписок, облаков и сторонних баз данных.
 </p>
 
 </div>
 
 ---
 
-## 📖 Detailed User Guide & FAQ
+## 📖 Подробное руководство пользователя и FAQ
 
-A comprehensive step-by-step user guide and FAQ (in Russian) covering every button, role, budget setting, Excel workflow, chat, partial delivery, and troubleshooting is included right in the repository:
+Внутри репозитория лежит **очень подробный текстовый файл**, где по шагам описано **всё**, что есть в программе, какие кнопки нажимать и как решать частые вопросы:
 
-👉 **[Open `GUIDE_FAQ.ru.md`](./GUIDE_FAQ.ru.md)**
+👉 **[Открыть полный гайд и FAQ (`GUIDE_FAQ.ru.md`)](./GUIDE_FAQ.ru.md)**
 
 ---
 
-## ✨ What You Can Do With It
+## ✨ Что умеет программа
 
-- **Request Lifecycle Tracking**: `Draft` → `Pending Approval` → `Approved` → `In Procurement` → `Ordered` → `Partially Delivered` → `Delivered` (or `Rejected` with reason).
-- **One-Step Approval & Clear Ownership**: One authorized approver signs off, and one click assigns a visible procurement specialist.
-- **Smart Excel Import & Printable Template**: Download the pre-styled Excel template, fill in materials, and upload it back with automatic header detection.
-- **Per-Request Real-Time Chat**: Site foremen and procurement exchange messages, photos, and PDFs inside each request card.
-- **Honest Partial Deliveries**: Receive materials in multiple batches on the same request until 100%, with remaining quantities tracked automatically and a **Force Close** button when needed.
-- **Delivery Docs (UPD), Numbers, Dates & ZIP Export**: Enter document number and date during delivery confirmation, search the archive by document number, and download multiple files as a **single ZIP archive**.
-- **Confidential Budget Limits**: Project and budget-code limits (with non-blocking overrun warnings) and request totals are visible **only** to administrators and employees with the **"Can view budgets & limits"** permission enabled. Site staff do not see company money.
-- **Excel Exports**: Both **Supply Analytics** and the **Requests** export include **Has Delivery Doc (`Yes`/`No`)** and **Doc Date & Number** columns (plus **Amount** and a **TOTAL** row for users with budget access).
-- **7 Workspace Themes** (Light & Dark) and instant **`EN / RU`** toggle.
+- **Создание и отслеживание заявок**: от черновика до доставки (`Черновик` → `На согласовании` → `Согласовано` → `В работе` → `Заказано` → `Частично доставлено` → `Доставлено` или `Отклонено`).
+- **Быстрое согласование в 1 шаг** и понятное закрепление ответственного снабженца (его фамилия сразу видна всем).
+- **Удобный импорт из Excel и готовый шаблон**: скачайте бланк `Шаблон_заявки.xlsx`, заполните позиции и загрузите обратно в заявку.
+- **Чат внутри каждой заявки**: переписка между прорабом и снабжением с фотографиями со стройки и документами, уведомления в колокольчик.
+- **Честная частичная поставка (довоз)**: программа плюсует привезённые партии до 100% внутри одной заявки, показывает остаток к довозу и позволяет закрыть заявку принудительно (без довоза).
+- **УПД, номера, даты и скачивание ZIP-архивом**: при приёмке можно приложить файл/фото УПД, указать **№ УПД** и **Дату УПД**, а в Аналитике скачать все нужные файлы одним ZIP-архивом.
+- **Сметные лимиты бюджета с защитой конфиденциальности**: суммы заявок, лимиты по объектам и шифрам, подсветка перерасхода (без блокировки отправки) и строка **«ИТОГО»** в Excel видны **только** администраторам и сотрудникам с галочкой **«Видит сметные бюджеты и лимиты»**. Прорабы на площадке деньги компании не видят.
+- **Выгрузка в Excel**: столбцы **«Наличие УПД»** (`Да`/`Нет`) и **«Дата и № УПД»** есть и в **«Аналитике поставок»**, и в экспорте списка **«Заявки»**.
+- **7 тем оформления** (светлые и тёмные) и переключатель языка `RU / EN`.
 
 <div align="center">
-  <img src="./src/assets/images/dashboard_themes_fan_v2.png" alt="Real dashboard screenshots across 7 UI themes" width="900" />
+  <img src="./src/assets/images/dashboard_themes_fan_v2.png" alt="Примеры внешнего вида программы в 7 темах оформления" width="900" />
 </div>
 
 ---
 
-## 🛠️ Where to Host It (Plain-English Options)
+## 🛠️ Где взять сервер для программы (простым языком)
 
-The app works like a small private website. You have two straightforward ways to run it:
+Программа устроена как обычный сайт, который должен на чём-то работать. У вас есть **два простых варианта**:
 
-### Option A. Your Own Computer or Home/Office Server
-Use a regular Windows PC, an old desktop, a mini-PC, or a local server. Helpful free tools for managing your own server include:
-- **Docker** / **Docker Desktop** — packages the app into one ready-to-run container;
-- **Portainer** or **CasaOS** — friendly web dashboards to manage containers with a mouse;
-- **Nginx Proxy Manager** or **Tailscale** — easy HTTPS reverse proxy or private remote access from phones without complex router setup.
+### Вариант А. Свой сервер (у себя дома или в офисе)
+Подойдёт обычный компьютер на Windows, старый системный блок, мини-ПК или домашний сервер.
+Если хотите держать программу как полноценный домашний/офисный сервер, её удобно запускать при помощи бесплатных инструментов:
+- **Docker** (и **Docker Desktop** на Windows) — упаковывает программу в готовую «коробку», не нужно ничего настраивать вручную;
+- **Portainer** или **CasaOS** — удобные графические панели, чтобы управлять контейнерами мышкой через браузер (без чёрного окна консоли);
+- **Nginx Proxy Manager** или **Tailscale** — если понадобится безопасно открывать доступ со смартфона или из дома, не мучаясь со сложной настройкой роутера.
 
-### Option B. Rent a Small VPS
-If you want 24/7 access from construction sites without leaving an office PC turned on, rent a budget Ubuntu Linux VPS from any cloud host (e.g., **Timeweb Cloud**, **Beget**, **Selectel**, **FirstVDS**, **Hetzner**, **DigitalOcean**). Even **1–2 vCPU, 1–2 GB RAM, 15–20 GB disk** is plenty for a typical construction team.
+> **Важно:** чтобы коллеги могли заходить в программу, компьютер/сервер должен быть **включён**.
+
+### Вариант Б. Арендовать готовый сервер (VPS)
+Если не хочется держать включённый компьютер в офисе, проще арендовать небольшой виртуальный сервер (VPS / VDS) на Ubuntu Linux — это обычно стоит как пара чашек кофе в месяц. Подойдёт практически любой провайдер (например, **Timeweb Cloud**, **Beget**, **Selectel**, **FirstVDS**, **Aeza**, **Hetzner** и т. д.).  
+Минимальных характеристик **1–2 ядра CPU, 1–2 ГБ ОЗУ, 15–20 ГБ диска** для обычной строительной компании хватит с запасом.
 
 ---
 
-## 🧭 Beginner-Friendly Step-by-Step Installation
+## 🧭 Пошаговая установка «для не-программиста» (ликбез)
 
-### Method 1: Windows PC (Easiest — No Coding Required)
+Выберите **один** из трёх способов ниже. Самый простой для новичка — **Способ 1 (на своём Windows-компьютере)**.
 
-1. **Install Node.js 22 LTS**
-   - Go to **[https://nodejs.org/](https://nodejs.org/)**.
-   - Download the **LTS (22.x or newer)** installer, run it, and click **Next → Next → Install → Finish**.
-   - Restart your PC so Windows recognizes Node.js.
-2. **Download the app from GitHub**
-   - Open **[https://github.com/askoreebipiatnica-cyber/StroySnab](https://github.com/askoreebipiatnica-cyber/StroySnab)**.
-   - Click the green **`<> Code`** button → **`Download ZIP`**.
-3. **Extract the ZIP**
-   - Do **not** run files inside the archive! Right-click → **Extract All** to a simple path without spaces, such as `C:\SnabExpert`.
-4. **Start the app**
-   - Double-click **`start-app.bat`**.
-   - Keep the black console window open while working. On the first launch it downloads dependencies, builds the app, creates the local `data/` folder, and opens **`http://localhost:3000`** in your browser.
-5. *(Optional)* **Allow coworkers on the same office Wi-Fi**
-   - Run PowerShell as Administrator and execute:
-     ```powershell
-     New-NetFirewallRule -DisplayName "Snab-Expert Server" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
-     ```
-   - Run `ipconfig` in Command Prompt to find your `IPv4` address (e.g. `192.168.1.45`). Coworkers open `http://192.168.1.45:3000`.
+---
 
-### Method 2: Docker Compose (Recommended for Own Server or VPS)
+### Способ 1. Самый простой — запуск на компьютере с Windows (без командной строки)
 
+#### Шаг 1. Скачайте и установите Node.js (движок, на котором работает программа)
+1. Откройте сайт **[https://nodejs.org/](https://nodejs.org/)**
+2. Нажмите большую зелёную кнопку скачивания версии **22 LTS** (или выше с пометкой **LTS** — это стабильная версия).
+3. Запустите скачанный файл `.msi` и устанавливайте, просто нажимая **Next → Next → Install → Finish** (ничего менять не нужно).
+4. После установки **перезагрузите компьютер** (или закройте все открытые окна проводника) — так Windows гарантированно «увидит» Node.js.
+
+#### Шаг 2. Скачайте саму программу с GitHub
+1. Перейдите на страницу репозитория: **[https://github.com/askoreebipiatnica-cyber/StroySnab](https://github.com/askoreebipiatnica-cyber/StroySnab)**
+2. Нажмите зелёную кнопку **`<> Code`** вверху справа.
+3. В выпадающем меню нажмите **`Download ZIP`**.
+4. Скачается архив `StroySnab-main.zip` (обычно в папку *«Загрузки»*).
+
+#### Шаг 3. Распакуйте архив в удобную папку
+1. **Не запускайте файлы прямо из архива!**
+2. Нажмите правой кнопкой мыши по `StroySnab-main.zip` → **«Извлечь всё...»** (или распакуйте через 7-Zip / WinRAR).
+3. Лучше распаковать в простой путь **без русских букв и пробелов**, например: `C:\SnabExpert`.
+4. Откройте эту папку — внутри вы должны увидеть файлы `start-app.bat`, `package.json`, `README.md` и папки `src`, `scripts`.
+
+#### Шаг 4. Запустите программу
+1. Найдите файл **`start-app.bat`** и дважды кликните по нему мышкой.
+2. Откроется чёрное окно — **не пугайтесь и не закрывайте его!** При самом первом запуске оно:
+   - проверит, что Node.js 22 установлен;
+   - скачает нужные внутренние компоненты (займёт 1–3 минуты, нужен интернет);
+   - соберёт программу;
+   - создаст рядом папку **`data`** (в ней будут жить вся ваша база и загруженные файлы);
+   - само откроет браузер по адресу **`http://localhost:3000`**.
+3. Пока чёрное окно открыто — программа работает. Закрыли окно — программа остановилась (все данные при этом сохраняются в папке `data`).
+
+#### Шаг 5. (По желанию) Как открыть программу коллегам по офисному Wi-Fi
+1. Нажмите меню **Пуск**, найдите **PowerShell**, нажмите правой кнопкой → **«Запуск от имени администратора»**.
+2. Вставьте эту строку и нажмите `Enter`:
+   ```powershell
+   New-NetFirewallRule -DisplayName "Snab-Expert Server" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
+   ```
+3. В обычной командной строке (`cmd`) введите `ipconfig` и найдите строку **`IPv4-адрес`** (например, `192.168.1.45`).
+4. Теперь любой коллега в том же Wi-Fi открывает в браузере **`http://192.168.1.45:3000`**.
+
+---
+
+### Способ 2. На своём сервере или арендованном VPS через Docker (самый надёжный)
+
+Если у вас установлен **Docker** (на Linux VPS, на Windows через **Docker Desktop** или в **Portainer / CasaOS**):
+
+1. Подключитесь к серверу (через консоль хостера или терминал SSH).
+2. По очереди скопируйте и выполните 4 команды:
+   ```bash
+   # 1. Скачать программу с GitHub в папку snab-expert
+   git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git snab-expert
+   cd snab-expert
+
+   # 2. Создать файл настроек и постоянный ключ (чтобы людей не разлогинивало при перезапуске)
+   cp .env.example .env
+   echo "SESSION_SECRET=$(openssl rand -hex 32)" >> .env
+
+   # 3. Собрать и запустить программу в фоне (будет запускаться сама после перезагрузки сервера)
+   docker compose up -d --build
+
+   # 4. Проверить, что всё запустилось
+   curl http://localhost:3000/api/health
+   ```
+   Если в ответе появилось `{"status":"ok","database":"local-sqlite"}` — всё готово!
+3. Откройте в браузере **`http://<IP-адрес-вашего-сервера>:3000`**.
+
+Как потом **обновиться** без потери данных:
 ```bash
-# 1. Download the project
-git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git snab-expert
 cd snab-expert
-
-# 2. Create settings file & persistent session key (so users stay logged in after restarts)
-cp .env.example .env
-echo "SESSION_SECRET=$(openssl rand -hex 32)" >> .env
-
-# 3. Build and run in background
-docker compose up -d --build
-
-# 4. Verify it's alive
-curl http://localhost:3000/api/health
-# -> {"status":"ok","database":"local-sqlite"}
+git pull && docker compose up -d --build
 ```
-Open **`http://<your-server-ip>:3000`**. Update later without losing data: `git pull && docker compose up -d --build`.
 
-### Method 3: Ubuntu Linux VPS (Without Docker)
+---
+
+### Способ 3. На арендованном VPS (Ubuntu Linux) без Docker
+
+Если предпочитаете ставить напрямую на Linux (с автозапуском `systemd`, прокси `Nginx` и бесплатным сертификатом HTTPS для доступа со смартфонов):
 
 ```bash
+# 1. Установить Node.js 22, Git и Nginx
 sudo apt update && sudo apt install -y curl git nginx
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
 
+# 2. Скачать программу, создать .env и собрать
 git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git /opt/snab-expert
 cd /opt/snab-expert
 cp .env.example .env
 echo "SESSION_SECRET=$(openssl rand -hex 32)" >> .env
 npm ci && npm run build
+
+# 3. Пробный запуск (порт 3000)
 NODE_ENV=production npm start
 ```
-Ready-to-paste `systemd` auto-start, `Nginx`, and free Let's Encrypt HTTPS configs are available in **[DEPLOY.md](./DEPLOY.md)**.
+Готовые шаблоны для постоянного автозапуска и подключения своего домена с HTTPS лежат в файле **[DEPLOY.md](./DEPLOY.md)**.
 
 ---
 
-## 🔑 First Login & Backups
+## 🔑 Первый вход и сохранение данных
 
-- **First account = Super Admin**: On a fresh database, registering the first company automatically grants `super_admin` access. Save the one-time ID and password displayed right after registration.
-- **Backups**: Everything lives inside the single **`data/`** folder (`snab-expert.db` + `uploads/`). Back up that folder regularly. JSON table export/import commands are also built in:
-  ```bash
-  npm run db:export
-  npm run db:import
-  ```
+1. **Первый аккаунт = главный администратор.** Когда откроете только что установленную программу, на экране будет форма регистрации компании — первый созданный пользователь автоматически получит права **`super_admin`**.
+2. **Обязательно сохраните ID и пароль**, которые покажутся на экране один раз после регистрации.
+3. **Как не потерять данные (бэкап):** всё хранится в одной папке **`data/`** (`snab-expert.db` + папка `uploads/`). Просто копируйте её раз в день/неделю в безопасное место — на флешку или облачный диск. Также доступны команды:
+   ```bash
+   npm run db:export   # Экспорт таблиц базы в ./backups/*.json
+   npm run db:import   # Восстановление таблиц из JSON-бэкапа
+   ```
 
 ---
 
-## 📂 Documentation in This Repository
+## 📂 Полезные файлы внутри репозитория
 
-- **[GUIDE_FAQ.ru.md](./GUIDE_FAQ.ru.md)** — Full step-by-step user guide and FAQ (Russian)
-- **[DEPLOY.md](./DEPLOY.md)** | **[DEPLOY.ru.md](./DEPLOY.ru.md)** — Production VPS, Nginx, systemd & HTTPS setup guides
-- **[CHANGELOG.md](./CHANGELOG.md)** — Version history
-- **[RELEASE_NOTES.md](./RELEASE_NOTES.md)** — GitHub release notes
+- **[GUIDE_FAQ.ru.md](./GUIDE_FAQ.ru.md)** — очень подробное руководство пользователя и ответы на частые вопросы (FAQ).
+- **[DEPLOY.md](./DEPLOY.md)** | **[DEPLOY.en.md](./DEPLOY.en.md)** — технические инструкции для установки на VPS с автозапуском, Nginx и бесплатным HTTPS.
+- **[CHANGELOG.md](./CHANGELOG.md)** — история версий и изменений.
+- **[RELEASE_NOTES.md](./RELEASE_NOTES.md)** — описание обновлений для релизов GitHub.

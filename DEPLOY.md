@@ -1,71 +1,70 @@
 <div align="center">
 
-<h1>🚀 Snab-Expert v2.1 — Self-Hosted Installation & Deployment Guide</h1>
+<h1>🚀 Снаб-Эксперт v2.1 — Подробная инструкция по установке на свой сервер</h1>
 
 <p>
   <a href="./DEPLOY.md">
-    <img src="https://img.shields.io/badge/%F0%9F%87%AC%F0%9F%87%A7_English-Active-0ea5e9?style=for-the-badge" alt="English Guide (Active)" />
+    <img src="https://img.shields.io/badge/%F0%9F%87%B7%F0%9F%87%BA_%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-%D0%90%D0%BA%D1%82%D0%B8%D0%B2%D0%BD%D0%BE-0ea5e9?style=for-the-badge" alt="Русская инструкция (Активно)" />
   </a>
   &nbsp;
-  <a href="./DEPLOY.ru.md">
-    <img src="https://img.shields.io/badge/%F0%9F%87%B7%F0%9F%87%BA_%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C-1e293b?style=for-the-badge" alt="Русская инструкция" />
+  <a href="./DEPLOY.en.md">
+    <img src="https://img.shields.io/badge/%F0%9F%87%AC%F0%9F%87%A7_Eng_version-Switch-1e293b?style=for-the-badge" alt="Eng version" />
   </a>
   &nbsp;
   <a href="./README.md">
-    <img src="https://img.shields.io/badge/%E2%86%90_Back_to-README-334155?style=for-the-badge" alt="Back to README" />
+    <img src="https://img.shields.io/badge/%E2%86%90_%D0%9D%D0%B0%D0%B7%D0%B0%D0%B4_%D0%BA-README-334155?style=for-the-badge" alt="Назад к README" />
   </a>
 </p>
 
-<p><b>Zero cloud accounts • Zero external database servers • Zero quotas or monthly fees</b><br />
-Everything — authentication, local SQLite database, real-time SSE updates, and file uploads — runs directly on your own server.</p>
+<p><b>Без Firebase • Без облачных аккаунтов • Без квот и платных тарифов</b><br />
+Авторизация, локальная база данных SQLite, живые обновления и хранение вложений работают полностью автономно прямо на вашем сервере.</p>
 
 </div>
 
 ---
 
-## 📋 System Requirements
+## 📋 Системные требования
 
-- **OS:** Linux (Ubuntu/Debian/CentOS), Windows 10/11 / Windows Server, or macOS
-- **Runtime:** **Node.js 22 LTS** (uses built-in `node:sqlite`, no C++ build tools needed) **OR** **Docker + Docker Compose**
-- **Hardware:** 1 vCPU, 512 MB+ RAM, 1 GB+ free disk space (plus space for uploaded invoices/photos)
+- **ОС:** Linux (Ubuntu / Debian / CentOS), Windows 10 / 11 / Windows Server или macOS
+- **Среда запуска:** **Node.js 22 LTS** (использует встроенный `node:sqlite`, компиляторы C++ не требуются) **ИЛИ** **Docker + Docker Compose**
+- **Ресурсы:** 1 vCPU, от 512 МБ ОЗУ, от 1 ГБ на диске (+ место под загружаемые счета и фото накладных)
 
 ---
 
-## 🐳 Option 1: Docker Compose (Recommended — 2 Minutes)
+## 🐳 Вариант 1: Docker Compose (рекомендуется — запуск за 2 минуты)
 
-The fastest and cleanest way to deploy on any Linux VPS, NAS, or corporate server.
+Самый быстрый и надежный способ установки на любой Linux VPS, домашний сервер или корпоративный NAS.
 
-### 1. Download the repository
+### 1. Скачайте проект с GitHub
 ```bash
 git clone https://github.com/askoreebipiatnica-cyber/StroySnab.git snab-expert
 cd snab-expert
 ```
 
-### 2. Create your environment file
+### 2. Создайте файл настроек `.env`
 ```bash
 cp .env.example .env
 ```
-Edit `.env` if you want to customize `PORT`, `APP_URL`, or add a persistent `SESSION_SECRET` (recommended so user sessions stay logged in across container restarts):
+Добавьте постоянный ключ подписи сессий `SESSION_SECRET` (чтобы пользователи не выходили из аккаунта после перезапуска контейнера):
 ```bash
-# Generate a strong 64-char random session key and append it to .env:
 echo "SESSION_SECRET=$(openssl rand -hex 32)" >> .env
 ```
 
-### 3. Build and launch
+### 3. Соберите и запустите контейнер
 ```bash
 docker compose up -d --build
 ```
 
-### 4. Verify it is running
+### 4. Проверьте работу сервера
 ```bash
 curl http://localhost:3000/api/health
-# Expected output: {"status":"ok","database":"local-sqlite"}
+# Ожидаемый ответ: {"status":"ok","database":"local-sqlite"}
 ```
-Open **`http://<your-server-ip>:3000`** in your browser!
+Откройте в браузере **`http://<IP-вашего-сервера>:3000`**!
 
-> **Data persistence:** Your SQLite database (`snab-expert.db`) and all uploaded documents are stored on your host machine inside `./data/` (mounted to `/app/data` in the container).
+> **Сохранность данных:** Локальная база SQLite (`snab-expert.db`) и все загруженные файлы сохраняются прямо на вашем сервере в папке `./data/` (смонтирована в `/app/data` внутри контейнера).
 
-### Updating to a newer release without losing data
+### Обновление до новой версии без потери данных
 ```bash
 git pull
 docker compose up -d --build
@@ -73,19 +72,19 @@ docker compose up -d --build
 
 ---
 
-## 🐧 Option 2: Linux VPS (Ubuntu 22.04 / 24.04 + systemd + Nginx + Free HTTPS)
+## 🐧 Вариант 2: Linux VPS (Ubuntu 22.04 / 24.04 + systemd + Nginx + бесплатный HTTPS)
 
-Ideal for production deployment on your own domain (e.g., `https://snab.yourcompany.com`).
+Оптимальный вариант для рабочего корпоративного сервера на вашем домене (например, `https://snab.yourcompany.ru`).
 
-### 1. Install Node.js 22 LTS, Git, and Nginx
+### 1. Установите Node.js 22 LTS, Git и Nginx
 ```bash
 sudo apt update && sudo apt install -y curl git nginx
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs
-node -v   # Should print v22.x.x
+node -v   # Должно вывести v22.x.x
 ```
 
-### 2. Clone and build Snab-Expert
+### 2. Скачайте и соберите проект
 ```bash
 sudo mkdir -p /opt/snab-expert
 sudo chown $USER:$USER /opt/snab-expert
@@ -94,14 +93,14 @@ cd /opt/snab-expert
 
 cp .env.example .env
 echo "SESSION_SECRET=$(openssl rand -hex 32)" >> .env
-# Optional: edit .env to set APP_URL=https://snab.yourcompany.com
+# При желании укажите в .env ваш домен: APP_URL=https://snab.yourcompany.ru
 
 npm ci
 npm run build
 ```
 
-### 3. Configure automatic startup with `systemd`
-Create `/etc/systemd/system/snab-expert.service`:
+### 3. Настройте автозапуск через `systemd`
+Создайте файл `/etc/systemd/system/snab-expert.service`:
 ```ini
 [Unit]
 Description=Snab-Expert Construction Supply Platform
@@ -121,7 +120,7 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-Grant write permissions to the data folder and enable the service:
+Выдайте права на папку данных и запустите службу:
 ```bash
 sudo mkdir -p /opt/snab-expert/data/uploads
 sudo chown -R www-data:www-data /opt/snab-expert
@@ -130,14 +129,14 @@ sudo systemctl enable --now snab-expert
 sudo systemctl status snab-expert
 ```
 
-### 4. Configure Nginx Reverse Proxy (with Live SSE Support)
-Create `/etc/nginx/sites-available/snab-expert`:
+### 4. Настройте Nginx (с поддержкой живых обновлений SSE)
+Создайте конфигурацию `/etc/nginx/sites-available/snab-expert`:
 ```nginx
 server {
     listen 80;
-    server_name snab.yourcompany.com;
+    server_name snab.yourcompany.ru;
 
-    # Allow document uploads (invoices, PDFs, photos) up to 25 MB
+    # Разрешаем загрузку счетов, PDF и фото до 25 МБ
     client_max_body_size 25M;
 
     location / {
@@ -148,7 +147,7 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # Required for real-time Server-Sent Events (/api/db/events)
+        # Обязательно для мгновенных обновлений и уведомлений (SSE)
         proxy_set_header Connection '';
         proxy_buffering off;
         proxy_cache off;
@@ -157,84 +156,84 @@ server {
 }
 ```
 
-Enable the site and reload Nginx:
+Включите конфигурацию и перезагрузите Nginx:
 ```bash
 sudo ln -s /etc/nginx/sites-available/snab-expert /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-### 5. Enable Free HTTPS (Let's Encrypt)
+### 5. Подключите бесплатный HTTPS (Let's Encrypt)
 ```bash
 sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d snab.yourcompany.com
+sudo certbot --nginx -d snab.yourcompany.ru
 ```
-Certbot will automatically configure HTTPS and set up auto-renewal.
+Certbot автоматически выпустит SSL-сертификат и настроит его автопродление.
 
 ---
 
-## 🪟 Option 3: Local Windows Server / Office PC
+## 🪟 Вариант 3: Локальный запуск на Windows (сервер или офисный ПК)
 
-Perfect for running inside an office LAN with zero Linux experience.
+Идеально для работы внутри локальной сети офиса без опыта работы с Linux.
 
-### 1. Install Node.js 22 LTS
-1. Download **Node.js 22 LTS** from [https://nodejs.org/](https://nodejs.org/).
-2. Run the installer with default options (make sure *"Add to PATH"* is checked).
+### 1. Установите Node.js 22 LTS
+1. Скачайте **Node.js 22 LTS** с официального сайта [https://nodejs.org/](https://nodejs.org/).
+2. Установите с параметрами по умолчанию (галочка *Add to PATH* должна быть включена).
 
-### 2. Download & Launch in One Click
-1. Download the project ZIP from GitHub (or run `git clone ...`) and extract it to e.g. `C:\SnabExpert`.
-2. Double-click **`start-app.bat`**.
-3. On first launch, the script automatically:
-   - Verifies Node.js 22+
-   - Installs dependencies (`npm install`)
-   - Builds the production server (`npm run build`)
-   - Starts the local SQLite server and opens **`http://localhost:3000`** in your browser.
+### 2. Скачайте и запустите в 1 клик
+1. Скачайте архив ZIP с GitHub (или выполните `git clone ...`) и распакуйте, например, в `C:\SnabExpert`.
+2. Дважды кликните по файлу **`start-app.bat`**.
+3. При первом запуске скрипт автоматически:
+   - проверит наличие Node.js 22+;
+   - установит пакеты (`npm install`);
+   - соберет продакшн-версию (`npm run build`);
+   - запустит сервер с локальной базой SQLite и откроет **`http://localhost:3000`** в браузере.
 
-### 3. Share Across Your Office Local Network (LAN)
-1. Find the Windows PC's local IP address by opening Command Prompt and running `ipconfig` (look for `IPv4 Address`, e.g., `192.168.1.50`).
-2. Allow TCP port `3000` in Windows Firewall (run PowerShell as Administrator):
+### 3. Доступ для сотрудников по локальной сети офиса (Wi-Fi / LAN)
+1. Узнайте локальный IP-адрес компьютера-сервера: откройте командную строку и введите `ipconfig` (строка `IPv4-адрес`, например `192.168.1.50`).
+2. Откройте порт `3000` в Брандмауэре Windows (запустите PowerShell от имени администратора):
    ```powershell
    New-NetFirewallRule -DisplayName "Snab-Expert Server" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow
    ```
-3. Colleagues on the same office Wi-Fi / LAN can now open **`http://192.168.1.50:3000`** from any PC, tablet, or smartphone!
+3. Теперь любой сотрудник в офисной сети может открыть **`http://192.168.1.50:3000`** с компьютера, планшета или телефона!
 
 ---
 
-## 🔑 First-Run Setup (Creating Super Admin)
+## 🔑 Первый вход (создание Супер-Администратора)
 
-You have **two ways** to create the first Super Administrator account on a brand-new database:
+На чистом сервере есть **два способа** создать первого Супер-Администратора:
 
-1. **Via the Web UI (Easiest):** Open `http://localhost:3000`, switch to **Register / Регистрация**, enter your name, company name, and email. Because the local SQLite database is empty, **the very first registered account automatically receives the `super_admin` role** and generates your 4-digit login ID + one-time password.
-2. **Via `.env` (Automated / Headless):** Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `.env` before the first server boot. The server will automatically create the Super Admin account with login ID `0001` on startup.
+1. **Через веб-интерфейс (самый простой):** Откройте `http://localhost:3000`, нажмите **Регистрация**, введите ФИО, название компании и Email. Поскольку база пустая, **самый первый зарегистрированный аккаунт автоматически получит роль `super_admin`**, короткий ID и сгенерированный одноразовый пароль.
+2. **Через файл `.env` (автоматически при старте):** Укажите `ADMIN_EMAIL` и `ADMIN_PASSWORD` в файле `.env` перед первым запуском — сервер сам создаст Супер-Администратора с ID `0001`.
 
 ---
 
-## 💾 Backups & Restore
+## 💾 Резервное копирование и перенос на другой сервер
 
-Because the entire application state lives locally in `./data/`, backups are effortless:
+Все данные системы лежат локально в одной папке `./data/`:
 
-### Full Folder Backup (Database + Uploaded Invoices)
-Simply copy or archive the `./data/` directory (e.g., via daily `cron` job):
+### Полный бэкап (база SQLite + все загруженные счета и файлы)
+Достаточно скопировать папку `./data/` (можно повесить на ежедневный `cron`):
 ```bash
 tar -czf snab-backup-$(date +%F).tar.gz ./data/
 ```
 
-### Portable JSON Database Export / Import
+### Экспорт / импорт базы в переносимый JSON
 ```bash
-# Export SQLite accounts & documents to ./backups/snab-expert-backup-<date>.json
+# Сохранить все аккаунты и документы в ./backups/snab-expert-backup-<дата>.json
 npm run db:export
 
-# Restore from the latest backup file (or specify an exact file path)
+# Восстановить из последнего бэкапа (или указать конкретный файл)
 npm run db:import
 npm run db:import -- backups/snab-expert-backup-2026-12-15.json
 ```
 
 ---
 
-## 🛠️ Troubleshooting
+## 🛠️ Решение частых проблем
 
-| Issue | Solution |
+| Проблема | Решение |
 | :--- | :--- |
-| **`Cannot find module 'node:sqlite'`** | Upgrade to **Node.js 22 LTS** (`node -v` must be `v22.x` or newer). |
-| **Port `3000` already in use** | Set `PORT=8080` in `.env` (or in `docker-compose.yml`) and restart. |
-| **Users get logged out after server restart** | Add a fixed `SESSION_SECRET=<random-64-char-hex>` to `.env` so signing keys persist across restarts. |
-| **Live notifications delayed behind Nginx** | Ensure `proxy_buffering off;` and `proxy_read_timeout 3600s;` are set in your Nginx location block. |
+| **`Cannot find module 'node:sqlite'`** | Установите **Node.js 22 LTS** (команда `node -v` должна показывать `v22.x` или выше). |
+| **Порт `3000` уже занят** | Укажите другой порт `PORT=8080` в файле `.env` (или в `docker-compose.yml`) и перезапустите сервер. |
+| **После перезагрузки сервера просит войти заново** | Добавьте постоянный `SESSION_SECRET=<случайная-строка-64-символа>` в файл `.env`. |
+| **Задержка живых уведомлений за Nginx** | Убедитесь, что в конфиге Nginx прописаны `proxy_buffering off;` и `proxy_read_timeout 3600s;`. |
