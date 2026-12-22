@@ -176,6 +176,17 @@ export function findAuthByEmail(email: string): AuthAccount | null {
   return row ?? null;
 }
 
+export function findAuthByLogin(identifier: string): AuthAccount | null {
+  const clean = identifier.trim();
+  if (!clean) return null;
+  const row = db
+    .prepare(
+      "SELECT * FROM auth_accounts WHERE LOWER(email) = LOWER(?) OR (custom_id IS NOT NULL AND LOWER(custom_id) = LOWER(?)) LIMIT 1"
+    )
+    .get(clean, clean) as unknown as AuthAccount | undefined;
+  return row ?? null;
+}
+
 export function findAuthByUid(uid: string): AuthAccount | null {
   const row = db
     .prepare("SELECT * FROM auth_accounts WHERE uid = ? LIMIT 1")

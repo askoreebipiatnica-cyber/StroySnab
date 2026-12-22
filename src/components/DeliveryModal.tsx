@@ -48,11 +48,15 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [attachment, setAttachment] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [updNumber, setUpdNumber] = useState('');
+  const [updDate, setUpdDate] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
     setMode(request?.status === 'partial' ? 'partial' : 'full');
     setForceCloseReason('');
+    setUpdNumber('');
+    setUpdDate(new Date().toISOString().split('T')[0]);
 
     if (items) {
       const qs: Record<string, number> = {};
@@ -108,6 +112,8 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
     handleClearAttachment();
     setMode('full');
     setForceCloseReason('');
+    setUpdNumber('');
+    setUpdDate('');
     onClose();
   };
 
@@ -191,6 +197,8 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
       size: file.size,
       url: finalFileUrl,
       fileUrl: finalFileUrl,
+      updNumber: updNumber.trim(),
+      updDate: updDate.trim(),
       uploadedBy: profile?.fullName || 'Пользователь',
       uploadedById: profile?.uid || 'user',
       createdAt: new Date().toISOString(),
@@ -261,6 +269,8 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
           size: 0,
           url: '',
           fileUrl: '',
+          updNumber: updNumber.trim(),
+          updDate: updDate.trim(),
           uploadedBy: profile?.fullName || 'Супер Админ',
           uploadedById: profile?.uid || 'super_admin',
           createdAt: nowIso,
@@ -622,6 +632,35 @@ export default function DeliveryModal({ isOpen, onClose, request, items, profile
                 onChange={handleFileSelect}
               />
             </div>
+
+            {/* UPD Metadata: Number & Date */}
+            {(mode !== 'force_close' || attachment) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-slate-50/70 dark:bg-slate-800/30 border border-slate-100 dark:border-slate-800 rounded-2xl">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest block">
+                    № УПД
+                  </label>
+                  <input
+                    type="text"
+                    value={updNumber}
+                    onChange={(e) => setUpdNumber(e.target.value)}
+                    placeholder="Например, 1245/А"
+                    className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-sky-500 transition-all"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest block">
+                    Дата УПД
+                  </label>
+                  <input
+                    type="date"
+                    value={updDate}
+                    onChange={(e) => setUpdDate(e.target.value)}
+                    className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-sky-500 transition-all cursor-pointer"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* Uploaded File Details */}
             <AnimatePresence>

@@ -47,11 +47,20 @@ const ALLOWED_DATA_URL_PREFIXES = [
   'data:text/csv;',
 ];
 
+const LOCAL_STORAGE_FILE_REGEX = /^\/api\/storage\/files\/[a-zA-Z0-9._-]{1,128}\/[a-zA-Z0-9._-]{1,128}$/;
+
 export function isSafeAttachmentUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false;
   const trimmed = url.trim();
   if (!trimmed) return false;
   const lower = trimmed.toLowerCase();
+
+  if (trimmed.startsWith('/api/storage/files/')) {
+    if (trimmed.includes('..') || lower.includes('%2e') || lower.includes('%5c') || trimmed.includes('\\')) {
+      return false;
+    }
+    return LOCAL_STORAGE_FILE_REGEX.test(trimmed);
+  }
 
   if (lower.startsWith('https://') || lower.startsWith('http://')) {
     return true;
@@ -65,6 +74,84 @@ export function isSafeAttachmentUrl(url: unknown): url is string {
   }
 
   return false;
+}
+
+export interface UpdLike {
+  updNumber?: string | null;
+  updDate?: string | null;
+  createdAt?: string | null;
+  deliveredAt?: string | null;
+}
+
+export function formatUpdReference(upd: UpdLike | null | undefined): string {
+  if (!upd) return '—';
+  const num = typeof upd.updNumber === 'string' ? upd.updNumber.trim() : '';
+  const rawDate = (typeof upd.updDate === 'string' && upd.updDate.trim())
+    ? upd.updDate.trim()
+    : '';
+  const formattedExplicitDate = rawDate ? formatDate(rawDate) : '';
+  const hasExplicitDate = formattedExplicitDate && formattedExplicitDate !== '—';
+
+  if (num && hasExplicitDate) {
+    return `№ ${num} от ${formattedExplicitDate}`;
+  }
+  if (num) {
+    return `№ ${num}`;
+  }
+  if (hasExplicitDate) {
+    return formattedExplicitDate;
+  }
+  const fallbackDate = formatDate(upd.createdAt || upd.deliveredAt);
+  return fallbackDate && fallbackDate !== '—' ? fallbackDate : '—';
+}
+
+export function formatUpdSummary(upds: UpdLike[] | undefined | null): string {
+  if (!upds || upds.length === 0) return '';
+  const parts = upds
+    .map((u) => formatUpdReference(u))
+    .filter((s) => s && s !== '—');
+  return Array.from(new Set(parts)).join('; ');
+}
+
+export async function fetchAttachmentBlob(url: string): Promise<Blob> {
+  if (!isSafeAttachmentUrl(url)) {
+    throw new Error('Небезопасная или отсутствующая ссылка на файл');
+  }
+
+  if (url.toLowerCase().startsWith('data:')) {
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error('Не удалось прочитать встроенный файл');
+    }
+    return res.blob();
+  }
+
+  const isLocalApi = url.startsWith('/api/storage/files/');
+  const headers = isLocalApi ? await getAuthHeaders() : {};
+  const res = await fetch(url, {
+    method: 'GET',
+    headers,
+    credentials: isLocalApi ? 'include' : 'omit',
+  });
+  if (!res.ok) {
+    throw new Error(`Ошибка загрузки файла (${res.status})`);
+  }
+  return res.blob();
+}
+
+export async function downloadAttachmentFile(url: string, filename: string): Promise<void> {
+  const blob = await fetchAttachmentBlob(url);
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename || 'document';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  }
 }
 
 const ALLOWED_UPLOAD_EXTENSIONS = new Set([

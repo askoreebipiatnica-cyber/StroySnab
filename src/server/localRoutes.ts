@@ -9,6 +9,7 @@ import {
   createAuthAccount,
   deleteDocument,
   findAuthByEmail,
+  findAuthByLogin,
   findAuthByUid,
   getDocument,
   normalizeCollectionPath,
@@ -508,7 +509,7 @@ export function registerLocalRoutes(
       });
     }
 
-    const account = findAuthByEmail(email.trim());
+    const account = findAuthByLogin(email.trim());
     if (!account || !verifyPassword(password, account.password_hash)) {
       return res.status(401).json({
         code: "auth/invalid-credential",

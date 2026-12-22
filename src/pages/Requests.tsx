@@ -46,7 +46,7 @@ import {
   Coins,
   AlertTriangle
 } from 'lucide-react';
-import { formatDate, cn, sanitizeSpreadsheetCell } from '../lib/utils';
+import { formatDate, cn, sanitizeSpreadsheetCell, formatUpdSummary } from '../lib/utils';
 import {
   canProfileViewBudget,
   formatRub,
@@ -116,6 +116,7 @@ export default function Requests() {
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [requestSupplierMap, setRequestSupplierMap] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [filters, setFilters] = useState({
@@ -659,36 +660,71 @@ export default function Requests() {
     return null;
   };
 
-  const exportToExcel = () => {
+  const exportToExcel = async () => {
+    if (exportingExcel) return;
     const listToExport = filteredRequests.length > 0 ? filteredRequests : requests;
-    const ws = XLSX.utils.json_to_sheet(listToExport.map(r => {
-      const supList = [
-        ...(Array.isArray(r.supplierNames) ? r.supplierNames : []),
-        r.supplierName,
-        r.supplier,
-        r.suppliersSummary,
-        ...(requestSupplierMap[r.id] || [])
-      ].filter(Boolean);
-      const suppliersStr = Array.from(new Set(supList)).join(', ');
+    if (listToExport.length === 0) {
+      toast.error('Нет заявок для выгрузки');
+      return;
+    }
 
-      return {
-        'Номер': sanitizeSpreadsheetCell(r.number),
-        'Название': sanitizeSpreadsheetCell(r.title),
-        'Статус': sanitizeSpreadsheetCell(statusLabels[r.status] || r.status),
-        'Проект': sanitizeSpreadsheetCell(r.projectName),
-        'Поставщики': sanitizeSpreadsheetCell(suppliersStr || 'Не указан'),
-        'Шифр': sanitizeSpreadsheetCell(r.budgetCode),
-        ...(canViewBudget
-          ? { 'Сумма (₽)': parseBudgetAmount(r.totalCost) ?? '' }
-          : {}),
-        'Автор': sanitizeSpreadsheetCell(r.authorName),
-        'Дата создания': sanitizeSpreadsheetCell(formatDate(r.createdAt || r.date)),
-        'Дата поставки': sanitizeSpreadsheetCell(r.deliveryDate ? formatDate(r.deliveryDate) : '')
-      };
-    }));
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Заявки");
-    XLSX.writeFile(wb, "Заявки_экспорт.xlsx");
+    setExportingExcel(true);
+    try {
+      const updMap: Record<string, any[]> = {};
+      await Promise.all(
+        listToExport.map(async (r) => {
+          try {
+            const snap = await getDocs(
+              query(collection(db, `requests/${r.id}/attachments`), where('category', '==', 'upd'))
+            );
+            updMap[r.id] = snap.docs.map((d) => d.data());
+          } catch {
+            updMap[r.id] = [];
+          }
+        })
+      );
+
+      const sheetData = listToExport.map(r => {
+        const supList = [
+          ...(Array.isArray(r.supplierNames) ? r.supplierNames : []),
+          r.supplierName,
+          r.supplier,
+          r.suppliersSummary,
+          ...(requestSupplierMap[r.id] || [])
+        ].filter(Boolean);
+        const suppliersStr = Array.from(new Set(supList)).join(', ');
+        const reqUpds = updMap[r.id] || [];
+        const hasUpd = reqUpds.length > 0;
+
+        return {
+          'Номер': sanitizeSpreadsheetCell(r.number),
+          'Название': sanitizeSpreadsheetCell(r.title),
+          'Статус': sanitizeSpreadsheetCell(statusLabels[r.status] || r.status),
+          'Проект': sanitizeSpreadsheetCell(r.projectName),
+          'Поставщики': sanitizeSpreadsheetCell(suppliersStr || 'Не указан'),
+          'Шифр': sanitizeSpreadsheetCell(r.budgetCode),
+          ...(canViewBudget
+            ? { 'Сумма (₽)': parseBudgetAmount(r.totalCost) ?? '' }
+            : {}),
+          'Автор': sanitizeSpreadsheetCell(r.authorName),
+          'Дата создания': sanitizeSpreadsheetCell(formatDate(r.createdAt || r.date)),
+          'Дата поставки': sanitizeSpreadsheetCell(r.deliveredAt || r.deliveryDate ? formatDate(r.deliveredAt || r.deliveryDate) : ''),
+          'Наличие УПД': hasUpd ? 'Да' : 'Нет',
+          'Дата и № УПД': sanitizeSpreadsheetCell(hasUpd ? formatUpdSummary(reqUpds) : '')
+        };
+      });
+
+      const ws = XLSX.utils.json_to_sheet(sheetData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Заявки");
+      XLSX.writeFile(wb, "Заявки_экспорт.xlsx");
+      toast.success('Отчёт по заявкам выгружен!');
+    } catch (err) {
+      console.error('Error exporting requests:', err);
+      toast.error('Ошибка при формировании Excel-отчёта');
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
   const statusColors: any = {
@@ -1207,10 +1243,11 @@ export default function Requests() {
           </button>
           <button 
             onClick={exportToExcel}
-            className="flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors font-medium text-slate-600 dark:text-slate-400 cursor-pointer"
+            disabled={exportingExcel}
+            className="flex items-center gap-2 px-4 py-2 border border-slate-200 dark:border-slate-800 rounded-lg bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors font-medium text-slate-600 dark:text-slate-400 cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            Экспорт
+            {exportingExcel ? 'Экспорт...' : 'Экспорт'}
           </button>
           <Link 
             to="/requests/new"

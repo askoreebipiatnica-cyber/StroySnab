@@ -55,7 +55,7 @@ import {
   flexRender, 
   createColumnHelper 
 } from '@tanstack/react-table';
-import { cn, getAuthHeaders, isAllowedUploadFile, isSafeAttachmentUrl, SAFE_FILE_ACCEPT, sanitizeSpreadsheetCell } from '../lib/utils';
+import { cn, getAuthHeaders, isAllowedUploadFile, isSafeAttachmentUrl, SAFE_FILE_ACCEPT, sanitizeSpreadsheetCell, downloadAttachmentFile, formatUpdReference } from '../lib/utils';
 import {
   canProfileViewBudget,
   parseBudgetAmount,
@@ -106,6 +106,8 @@ interface Attachment {
   type?: string;
   category?: string;
   comment?: string;
+  updNumber?: string;
+  updDate?: string;
 }
 
 interface AuditLog {
@@ -1243,20 +1245,17 @@ export default function RequestForm() {
     }
   };
 
-  const handleDownloadAttachment = (att: Attachment) => {
+  const handleDownloadAttachment = async (att: Attachment) => {
     const targetUrl = att.url || att.fileUrl || '';
     if (!isSafeAttachmentUrl(targetUrl)) {
       toast.error('Невозможно скачать файл: небезопасная или отсутствующая ссылка');
       return;
     }
-    const link = document.createElement('a');
-    link.href = targetUrl;
-    link.download = att.name || 'attachment';
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    try {
+      await downloadAttachmentFile(targetUrl, att.name || 'attachment');
+    } catch (err: any) {
+      toast.error(err?.message || 'Ошибка при скачивании файла');
+    }
   };
 
   const columns = useMemo(() => [
@@ -2222,6 +2221,11 @@ export default function RequestForm() {
                           {att.category === 'bill' && (
                             <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 text-[9px] font-black uppercase shrink-0">
                               Счет / КП
+                            </span>
+                          )}
+                          {att.category === 'upd' && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-[9px] font-black uppercase shrink-0 font-mono">
+                              УПД {formatUpdReference(att)}
                             </span>
                           )}
                         </div>

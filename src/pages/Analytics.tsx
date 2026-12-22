@@ -29,19 +29,54 @@ import {
   Eye,
   FileCode,
   Info,
-  HardDrive
+  HardDrive,
+  Wallet,
+  Loader2
 } from 'lucide-react';
-import { formatDate, cn, isSafeAttachmentUrl, sanitizeSpreadsheetCell } from '../lib/utils';
+import {
+  formatDate,
+  cn,
+  isSafeAttachmentUrl,
+  sanitizeSpreadsheetCell,
+  formatUpdReference,
+  formatUpdSummary,
+  fetchAttachmentBlob,
+  downloadAttachmentFile
+} from '../lib/utils';
+import {
+  canProfileViewBudget,
+  parseBudgetAmount,
+  formatRub
+} from '../lib/budget';
 import { toast } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
+
+function isInDateRange(rawDate: string | undefined, start: string, end: string): boolean {
+  if (!start && !end) return true;
+  if (!rawDate) return false;
+  const d = new Date(rawDate);
+  if (Number.isNaN(d.getTime())) return false;
+  if (start) {
+    const startD = new Date(`${start}T00:00:00`);
+    if (d < startD) return false;
+  }
+  if (end) {
+    const endD = new Date(`${end}T23:59:59.999`);
+    if (d > endD) return false;
+  }
+  return true;
+}
 
 export default function Analytics() {
   const { profile, selectedCompanyId } = useAuth();
+  const canViewBudget = canProfileViewBudget(profile);
   const [completedRequests, setCompletedRequests] = useState<any[]>([]);
   const [allUpds, setAllUpds] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloadingUpds, setDownloadingUpds] = useState(false);
   
   // States for Supply Analytics
   const [selectedProject, setSelectedProject] = useState<string>('all');
@@ -67,14 +102,18 @@ export default function Analytics() {
       const isSuperWithAll = profile.role === 'super_admin' && !selectedCompanyId;
       const targetCompId = (profile.role === 'super_admin' && selectedCompanyId) ? selectedCompanyId : profile.companyId;
       try {
-        // 1. Fetch completed (delivered) requests without composite index dependency
+        // 1. Fetch completed (delivered) and partial requests without composite index dependency
         const q = isSuperWithAll
           ? query(collection(db, 'requests'))
           : query(collection(db, 'requests'), where('companyId', '==', targetCompId));
         const snap = await getDocs(q);
         let requests = (snap.docs.map(d => ({ id: d.id, ...d.data() })) as any[])
-          .filter(r => r.status === 'delivered')
-          .sort((a, b) => String(b.deliveredAt || '').localeCompare(String(a.deliveredAt || '')));
+          .filter(r => r.status === 'delivered' || r.status === 'partial')
+          .sort((a, b) =>
+            String(b.deliveredAt || b.lastPartialDeliveryAt || b.updatedAt || '').localeCompare(
+              String(a.deliveredAt || a.lastPartialDeliveryAt || a.updatedAt || '')
+            )
+          );
         if (profile.role === 'employee') {
           const allowedIds = profile.assignedProjectIds || [];
           requests = requests.filter(r => allowedIds.includes(r.projectId || ''));
@@ -88,20 +127,25 @@ export default function Analytics() {
         const updSnaps = await Promise.all(updPromises);
         const upds: any[] = [];
         updSnaps.forEach((snap, index) => {
-          snap.docs.forEach(doc => {
-            const docData = doc.data();
+          const req = requests[index];
+          snap.docs.forEach(docSnap => {
+            const docData = docSnap.data();
             upds.push({ 
-              id: doc.id, 
+              id: docSnap.id, 
               ...docData,
               fileUrl: docData.fileUrl || docData.url || '',
-              requestId: requests[index].id,
-              projectId: requests[index].projectId || '',
-              requestNumber: requests[index].number,
-              requestTitle: requests[index].title,
-              projectName: requests[index].projectName,
-              deliveredAt: requests[index].deliveredAt,
-              budgetCode: requests[index].budgetCode,
-              authorName: requests[index].authorName
+              updNumber: docData.updNumber || '',
+              updDate: docData.updDate || '',
+              createdAt: docData.createdAt || '',
+              requestId: req.id,
+              requestStatus: req.status,
+              projectId: req.projectId || '',
+              requestNumber: req.number,
+              requestTitle: req.title,
+              projectName: req.projectName,
+              deliveredAt: req.deliveredAt || req.lastPartialDeliveryAt || docData.createdAt || '',
+              budgetCode: req.budgetCode,
+              authorName: req.authorName
             });
           });
         });
@@ -135,54 +179,35 @@ export default function Analytics() {
     fetchData();
   }, [profile, selectedCompanyId]);
 
-  const handleExportUpdArchive = () => {
-    const ws = XLSX.utils.json_to_sheet(allUpds.map(u => ({
-      '№ Заявки': sanitizeSpreadsheetCell(u.requestNumber || ''),
-      'Название': sanitizeSpreadsheetCell(u.requestTitle || 'Без названия'),
-      'Проект': sanitizeSpreadsheetCell(u.projectName || ''),
-      'Шифр бюджета': sanitizeSpreadsheetCell(u.budgetCode || ''),
-      'Кто создал': sanitizeSpreadsheetCell(u.authorName || ''),
-      'Название файла': sanitizeSpreadsheetCell(u.name || ''),
-      'Дата завершения': sanitizeSpreadsheetCell(formatDate(u.deliveredAt)),
-      'Размер (байт)': u.size || 0,
-      'Ссылка': sanitizeSpreadsheetCell(isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : '')
-    })));
-
-    // Auto-fit widths programmatically with padding
-    const cols = ['№ Заявки', 'Название', 'Проект', 'Шифр бюджета', 'Кто создал', 'Название файла', 'Дата завершения', 'Размер (байт)', 'Ссылка'];
-    const colWidths = cols.map(col => {
-      let maxLen = col.length;
-      allUpds.forEach(u => {
-        const row = {
-          '№ Заявки': u.requestNumber ? String(u.requestNumber) : '',
-          'Название': u.requestTitle || '',
-          'Проект': u.projectName || '',
-          'Шифр бюджета': u.budgetCode || '',
-          'Кто создал': u.authorName || '',
-          'Название файла': u.name || '',
-          'Дата завершения': formatDate(u.deliveredAt) || '',
-          'Размер (байт)': u.size ? String(u.size) : '0',
-          'Ссылка': isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : ''
-        };
-        const val = row[col as keyof typeof row];
-        if (val) {
-          maxLen = Math.max(maxLen, val.toString().length);
-        }
-      });
-      return { wch: Math.min(Math.max(maxLen + 4, 12), 45) };
+  const updsByRequestId = useMemo(() => {
+    const map: Record<string, any[]> = {};
+    allUpds.forEach((u) => {
+      if (!u.requestId) return;
+      if (!map[u.requestId]) map[u.requestId] = [];
+      map[u.requestId].push(u);
     });
-    ws['!cols'] = colWidths;
+    return map;
+  }, [allUpds]);
 
-    // Set row heights
-    const rowHeights = Array(allUpds.length + 1).fill({ hpt: 22 });
-    rowHeights[0] = { hpt: 28 };
-    ws['!rows'] = rowHeights;
+  const totalSuppliedAmount = useMemo(() => {
+    if (!canViewBudget) return 0;
+    return completedRequests.reduce((sum, r) => sum + (parseBudgetAmount(r.totalCost) ?? 0), 0);
+  }, [canViewBudget, completedRequests]);
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Архив УПД");
-    XLSX.writeFile(wb, "Архив_УПД.xlsx");
-    toast.success('Реестр сохраненных файлов успешно выгружен!');
-  };
+  const filteredUpdsForSearch = useMemo(() => {
+    if (!updSearch.trim()) return allUpds;
+    const searchLower = updSearch.trim().toLowerCase();
+    return allUpds.filter(upd =>
+      upd.requestNumber?.toString().toLowerCase().includes(searchLower) ||
+      upd.requestTitle?.toLowerCase().includes(searchLower) ||
+      upd.projectName?.toLowerCase().includes(searchLower) ||
+      upd.budgetCode?.toLowerCase().includes(searchLower) ||
+      upd.authorName?.toLowerCase().includes(searchLower) ||
+      upd.name?.toLowerCase().includes(searchLower) ||
+      upd.updNumber?.toLowerCase().includes(searchLower) ||
+      formatUpdReference(upd).toLowerCase().includes(searchLower)
+    );
+  }, [allUpds, updSearch]);
 
   const handleExportUpdStats = () => {
     if (completedRequests.length === 0) {
@@ -191,21 +216,23 @@ export default function Analytics() {
     }
 
     const sheetData = completedRequests.map(r => {
-      const hasUpd = allUpds.some(u => u.requestId === r.id);
+      const reqUpds = updsByRequestId[r.id] || [];
+      const hasUpd = reqUpds.length > 0;
+      const effectiveDate = r.deliveredAt || r.lastPartialDeliveryAt || '';
       return {
         '№ Заявки': sanitizeSpreadsheetCell(r.number || ''),
-        'Дата окончания': sanitizeSpreadsheetCell(formatDate(r.deliveredAt)),
+        'Дата окончания': sanitizeSpreadsheetCell(formatDate(effectiveDate)),
         'Шифр бюджета': sanitizeSpreadsheetCell(r.budgetCode || ''),
         'Название': sanitizeSpreadsheetCell(r.title || 'Без названия'),
         'Кто создал': sanitizeSpreadsheetCell(r.authorName || ''),
-        'Наличие УПД': hasUpd ? 'Да' : 'Нет'
+        'Наличие УПД': hasUpd ? 'Да' : 'Нет',
+        'Дата и № УПД': sanitizeSpreadsheetCell(hasUpd ? formatUpdSummary(reqUpds) : '')
       };
     });
 
     const ws = XLSX.utils.json_to_sheet(sheetData);
 
-    // Auto-fit widths programmatically
-    const cols = ['№ Заявки', 'Дата окончания', 'Шифр бюджета', 'Название', 'Кто создал', 'Наличие УПД'];
+    const cols = ['№ Заявки', 'Дата окончания', 'Шифр бюджета', 'Название', 'Кто создал', 'Наличие УПД', 'Дата и № УПД'];
     const colWidths = cols.map(col => {
       let maxLen = col.length;
       sheetData.forEach(row => {
@@ -214,13 +241,12 @@ export default function Analytics() {
           maxLen = Math.max(maxLen, val.toString().length);
         }
       });
-      return { wch: Math.min(Math.max(maxLen + 4, 12), 50) };
+      return { wch: Math.min(Math.max(maxLen + 4, 12), 55) };
     });
     ws['!cols'] = colWidths;
 
-    // Set row heights
     const rowHeights = Array(sheetData.length + 1).fill({ hpt: 22 });
-    rowHeights[0] = { hpt: 28 }; // Header taller
+    rowHeights[0] = { hpt: 28 };
     ws['!rows'] = rowHeights;
 
     const wb = XLSX.utils.book_new();
@@ -238,9 +264,8 @@ export default function Analytics() {
         return matchProj && matchCode;
       }
 
-      const matchStart = !startDate || new Date(r.deliveredAt) >= new Date(startDate);
-      const matchEnd = !endDate || new Date(r.deliveredAt) <= new Date(endDate);
-      return matchProj && matchCode && matchStart && matchEnd;
+      const effectiveDate = r.deliveredAt || r.lastPartialDeliveryAt || '';
+      return matchProj && matchCode && isInDateRange(effectiveDate, startDate, endDate);
     });
 
     if (filtered.length === 0) {
@@ -248,42 +273,90 @@ export default function Analytics() {
       return;
     }
 
-    const sheetData = filtered.map(r => ({
-      'Номер': sanitizeSpreadsheetCell(r.number || ''),
-      'Название': sanitizeSpreadsheetCell(r.title || 'Без названия'),
-      'Проект': sanitizeSpreadsheetCell(r.projectName || ''),
-      'Шифр (Код)': sanitizeSpreadsheetCell(r.budgetCode || ''),
-      'Дата поставки': sanitizeSpreadsheetCell(formatDate(r.deliveredAt)),
-      'Автор': sanitizeSpreadsheetCell(r.authorName || ''),
-      'Тип доставки':
+    let totalSum = 0;
+    const sheetData: Record<string, any>[] = filtered.map(r => {
+      const reqUpds = updsByRequestId[r.id] || [];
+      const hasUpd = reqUpds.length > 0;
+      const effectiveDate = r.deliveredAt || r.lastPartialDeliveryAt || '';
+      const parsedCost = canViewBudget ? parseBudgetAmount(r.totalCost) : null;
+      if (canViewBudget && parsedCost !== null) {
+        totalSum += parsedCost;
+      }
+
+      const deliveryTypeLabel =
         r.deliveryType === 'forced_close'
           ? 'Частичная (закрыта принудительно)'
           : r.deliveryType === 'partial_completed'
           ? 'Полная (довоз 100%)'
           : r.deliveryType === 'full'
           ? 'Полная'
-          : 'Частичная',
-      'Принял': sanitizeSpreadsheetCell(r.deliveredBy || '')
-    }));
+          : 'Частичная';
+
+      return {
+        'Номер': sanitizeSpreadsheetCell(r.number || ''),
+        'Название': sanitizeSpreadsheetCell(r.title || 'Без названия'),
+        'Проект': sanitizeSpreadsheetCell(r.projectName || ''),
+        'Шифр (Код)': sanitizeSpreadsheetCell(r.budgetCode || ''),
+        'Дата поставки': sanitizeSpreadsheetCell(formatDate(effectiveDate)),
+        'Автор': sanitizeSpreadsheetCell(r.authorName || ''),
+        'Тип доставки': deliveryTypeLabel,
+        'Принял': sanitizeSpreadsheetCell(r.deliveredBy || r.lastDeliveredBy || ''),
+        'Наличие УПД': hasUpd ? 'Да' : 'Нет',
+        'Дата и № УПД': sanitizeSpreadsheetCell(hasUpd ? formatUpdSummary(reqUpds) : ''),
+        ...(canViewBudget
+          ? { 'Сумма (₽)': parsedCost !== null ? Math.round(parsedCost * 100) / 100 : '' }
+          : {})
+      };
+    });
+
+    if (canViewBudget) {
+      sheetData.push({
+        'Номер': 'ИТОГО',
+        'Название': '',
+        'Проект': '',
+        'Шифр (Код)': '',
+        'Дата поставки': '',
+        'Автор': '',
+        'Тип доставки': '',
+        'Принял': '',
+        'Наличие УПД': '',
+        'Дата и № УПД': '',
+        'Сумма (₽)': Math.round(totalSum * 100) / 100
+      });
+    }
 
     const ws = XLSX.utils.json_to_sheet(sheetData);
 
-    const cols = ['Номер', 'Название', 'Проект', 'Шифр (Код)', 'Дата поставки', 'Автор', 'Тип доставки', 'Принял'];
+    const cols = [
+      'Номер',
+      'Название',
+      'Проект',
+      'Шифр (Код)',
+      'Дата поставки',
+      'Автор',
+      'Тип доставки',
+      'Принял',
+      'Наличие УПД',
+      'Дата и № УПД',
+      ...(canViewBudget ? ['Сумма (₽)'] : [])
+    ];
     const colWidths = cols.map(col => {
       let maxLen = col.length;
       sheetData.forEach(row => {
-        const val = row[col as keyof typeof row];
-        if (val) {
-          maxLen = Math.max(maxLen, val.toString().length);
+        const val = row[col];
+        if (val !== undefined && val !== null && val !== '') {
+          maxLen = Math.max(maxLen, String(val).length);
         }
       });
-      return { wch: Math.min(Math.max(maxLen + 4, 12), 50) };
+      return { wch: Math.min(Math.max(maxLen + 4, 12), 55) };
     });
     ws['!cols'] = colWidths;
 
-    // Set row heights
     const rowHeights = Array(sheetData.length + 1).fill({ hpt: 22 });
-    rowHeights[0] = { hpt: 28 }; // Header taller
+    rowHeights[0] = { hpt: 28 };
+    if (canViewBudget) {
+      rowHeights[rowHeights.length - 1] = { hpt: 26 };
+    }
     ws['!rows'] = rowHeights;
 
     const wb = XLSX.utils.book_new();
@@ -301,90 +374,103 @@ export default function Analytics() {
         return matchProj && matchCode;
       }
 
-      const matchStart = !updStartDate || (upd.deliveredAt && new Date(upd.deliveredAt) >= new Date(updStartDate));
-      const matchEnd = !updEndDate || (upd.deliveredAt && new Date(upd.deliveredAt) <= new Date(updEndDate));
-      return matchProj && matchCode && matchStart && matchEnd;
+      const effectiveDate = upd.updDate || upd.deliveredAt || upd.createdAt || '';
+      return matchProj && matchCode && isInDateRange(effectiveDate, updStartDate, updEndDate);
     });
   };
 
-  const handleExportFilteredUpdArchive = () => {
-    const filtered = getFilteredUpdsForExport();
-    if (filtered.length === 0) {
-      toast.error('Нет документов УПД для выгрузки по выбранным фильтрам');
-      return;
-    }
-
-    const ws = XLSX.utils.json_to_sheet(filtered.map(u => ({
-      '№ Заявки': sanitizeSpreadsheetCell(u.requestNumber || ''),
-      'Название': sanitizeSpreadsheetCell(u.requestTitle || 'Без названия'),
-      'Проект': sanitizeSpreadsheetCell(u.projectName || ''),
-      'Шифр бюджета': sanitizeSpreadsheetCell(u.budgetCode || ''),
-      'Кто создал': sanitizeSpreadsheetCell(u.authorName || ''),
-      'Название файла': sanitizeSpreadsheetCell(u.name || ''),
-      'Дата завершения': sanitizeSpreadsheetCell(formatDate(u.deliveredAt)),
-      'Размер (байт)': u.size || 0,
-      'Ссылка': sanitizeSpreadsheetCell(isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : '')
-    })));
-
-    // Auto-fit widths programmatically with padding
-    const cols = ['№ Заявки', 'Название', 'Проект', 'Шифр бюджета', 'Кто создал', 'Название файла', 'Дата завершения', 'Размер (байт)', 'Ссылка'];
-    const colWidths = cols.map(col => {
-      let maxLen = col.length;
-      filtered.forEach(u => {
-        const row = {
-          '№ Заявки': u.requestNumber ? String(u.requestNumber) : '',
-          'Название': u.requestTitle || '',
-          'Проект': u.projectName || '',
-          'Шифр бюджета': u.budgetCode || '',
-          'Кто создал': u.authorName || '',
-          'Название файла': u.name || '',
-          'Дата завершения': formatDate(u.deliveredAt) || '',
-          'Размер (байт)': u.size ? String(u.size) : '0',
-          'Ссылка': isSafeAttachmentUrl(u.fileUrl) ? u.fileUrl : ''
-        };
-        const val = row[col as keyof typeof row];
-        if (val) {
-          maxLen = Math.max(maxLen, val.toString().length);
-        }
-      });
-      return { wch: Math.min(Math.max(maxLen + 4, 12), 45) };
-    });
-    ws['!cols'] = colWidths;
-
-    // Set row heights
-    const rowHeights = Array(filtered.length + 1).fill({ hpt: 22 });
-    rowHeights[0] = { hpt: 28 };
-    ws['!rows'] = rowHeights;
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, "Архив УПД");
-    XLSX.writeFile(wb, `Архив_УПД_${updExportAllPeriod ? 'весь_период' : new Date().toISOString().split('T')[0]}.xlsx`);
-    toast.success('Реестр сохраненных файлов успешно выгружен!');
-  };
-
-  const handleDownloadFilteredUpdFiles = () => {
+  const handleDownloadFilteredUpdFiles = async () => {
+    if (downloadingUpds) return;
     const filtered = getFilteredUpdsForExport().filter(u => isSafeAttachmentUrl(u.fileUrl || u.url));
     if (filtered.length === 0) {
-      toast.error('Нет безопасных файлов УПД для скачивания по выбранным фильтрам');
+      toast.error('Нет доступных файлов УПД для скачивания по выбранным фильтрам');
       return;
     }
 
-    toast.success(`Начата загрузка файлов (${filtered.length} шт.)...`, { duration: 4000 });
+    setDownloadingUpds(true);
+    try {
+      if (filtered.length === 1) {
+        const single = filtered[0];
+        const safeHref = single.fileUrl || single.url;
+        const safeName = single.name || `upd_${single.requestNumber || 'file'}`;
+        await downloadAttachmentFile(safeHref, safeName);
+        toast.success(`Файл «${safeName}» скачан`);
+        return;
+      }
 
-    filtered.forEach((upd, idx) => {
-      const safeHref = upd.fileUrl || upd.url;
-      if (!isSafeAttachmentUrl(safeHref)) return;
-      setTimeout(() => {
+      const zip = new JSZip();
+      const usedNames = new Set<string>();
+      let addedCount = 0;
+      let failedCount = 0;
+
+      for (let idx = 0; idx < filtered.length; idx++) {
+        const upd = filtered[idx];
+        const safeHref = upd.fileUrl || upd.url;
+        try {
+          const blob = await fetchAttachmentBlob(safeHref);
+          const reqPart = String(upd.requestNumber || upd.requestId || idx + 1).replace(/[\\/:*?"<>|]+/g, '_');
+          const origName = String(upd.name || `upd_${idx + 1}`).replace(/[\\/:*?"<>|]+/g, '_');
+          let candidate = `Заявка_${reqPart}_${origName}`;
+          let counter = 2;
+          while (usedNames.has(candidate.toLowerCase())) {
+            const dotIdx = origName.lastIndexOf('.');
+            const base = dotIdx > 0 ? origName.slice(0, dotIdx) : origName;
+            const ext = dotIdx > 0 ? origName.slice(dotIdx) : '';
+            candidate = `Заявка_${reqPart}_${base}_${counter}${ext}`;
+            counter++;
+          }
+          usedNames.add(candidate.toLowerCase());
+          zip.file(candidate, blob);
+          addedCount++;
+        } catch (err) {
+          console.warn('Skipped UPD file during ZIP export:', upd.name, err);
+          failedCount++;
+        }
+      }
+
+      if (addedCount === 0) {
+        toast.error('Не удалось скачать выбранные файлы УПД');
+        return;
+      }
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const objectUrl = URL.createObjectURL(zipBlob);
+      const archiveName = `УПД_архив_${updExportAllPeriod ? 'весь_период' : new Date().toISOString().split('T')[0]}.zip`;
+      try {
         const link = document.createElement('a');
-        link.href = safeHref;
-        link.download = upd.name || `upd_file_${idx}`;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
+        link.href = objectUrl;
+        link.download = archiveName;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
-      }, idx * 600);
-    });
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      }
+
+      if (failedCount > 0) {
+        toast.success(`Архив скачан (${addedCount} шт.), пропущено недоступных: ${failedCount}`);
+      } else {
+        toast.success(`Архив УПД скачан (${addedCount} шт.)`);
+      }
+    } catch (err: any) {
+      console.error('Error downloading UPD files:', err);
+      toast.error(err?.message || 'Ошибка при скачивании файлов УПД');
+    } finally {
+      setDownloadingUpds(false);
+    }
+  };
+
+  const handleDownloadSingleUpd = async (upd: any) => {
+    const safeHref = upd.fileUrl || upd.url;
+    if (!isSafeAttachmentUrl(safeHref)) {
+      toast.error('Файл УПД недоступен');
+      return;
+    }
+    try {
+      await downloadAttachmentFile(safeHref, upd.name || 'upd_document');
+    } catch (err: any) {
+      toast.error(err?.message || 'Ошибка при скачивании файла');
+    }
   };
     
   const handleDeleteUpd = async (upd: any) => {
@@ -485,20 +571,7 @@ export default function Analytics() {
             <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center justify-between">
               <span>Поиск документов в архиве</span>
               <span className="text-[9px] text-slate-500 font-bold font-mono bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                Найдено: {
-                  allUpds.filter(upd => {
-                    if (!updSearch) return true;
-                    const searchLower = updSearch.toLowerCase();
-                    return (
-                      upd.requestNumber?.toString().toLowerCase().includes(searchLower) ||
-                      upd.requestTitle?.toLowerCase().includes(searchLower) ||
-                      upd.projectName?.toLowerCase().includes(searchLower) ||
-                      upd.budgetCode?.toLowerCase().includes(searchLower) ||
-                      upd.authorName?.toLowerCase().includes(searchLower) ||
-                      upd.name?.toLowerCase().includes(searchLower)
-                    );
-                  }).length
-                }
+                Найдено: {filteredUpdsForSearch.length}
               </span>
             </h4>
             <div className="relative">
@@ -507,31 +580,21 @@ export default function Analytics() {
                 type="text" 
                 value={updSearch}
                 onChange={(e) => setUpdSearch(e.target.value)}
-                placeholder="Поиск по номеру, шифру, названию, автору..."
+                placeholder="Поиск по № заявки, № УПД, шифру, названию..."
                 className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-800/85 border border-slate-200/80 dark:border-slate-700/80 rounded-xl text-xs outline-none focus:ring-2 focus:ring-emerald-500 transition-all font-semibold text-slate-900 dark:text-white"
               />
             </div>
 
             <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-50 dark:divide-slate-800 border border-slate-100 dark:border-slate-800 rounded-xl bg-slate-50/20 dark:bg-slate-900/50 scrollbar-hide">
-              {(() => {
-                const filteredUpds = allUpds.filter(upd => {
-                  if (!updSearch) return true;
-                  const searchLower = updSearch.toLowerCase();
+              {filteredUpdsForSearch.length === 0 ? (
+                <div className="p-8 text-center text-slate-400 text-xs font-bold">
+                  Документов УПД не найдено
+                </div>
+              ) : (
+                filteredUpdsForSearch.map((upd) => {
+                  const updRef = formatUpdReference(upd);
+                  const hasSafeUrl = isSafeAttachmentUrl(upd.fileUrl || upd.url);
                   return (
-                    upd.requestNumber?.toString().toLowerCase().includes(searchLower) ||
-                    upd.requestTitle?.toLowerCase().includes(searchLower) ||
-                    upd.projectName?.toLowerCase().includes(searchLower) ||
-                    upd.budgetCode?.toLowerCase().includes(searchLower) ||
-                    upd.authorName?.toLowerCase().includes(searchLower) ||
-                    upd.name?.toLowerCase().includes(searchLower)
-                  );
-                });
-                return filteredUpds.length === 0 ? (
-                  <div className="p-8 text-center text-slate-400 text-xs font-bold">
-                    Документов УПД не найдено
-                  </div>
-                ) : (
-                  filteredUpds.map((upd) => (
                     <div key={upd.id} className="p-3 hover:bg-white dark:hover:bg-slate-800/50 transition-all group flex flex-col gap-2">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
@@ -539,6 +602,11 @@ export default function Analytics() {
                             <span className="text-[9px] font-black text-primary-950 dark:text-white uppercase tracking-widest bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
                               № {upd.requestNumber}
                             </span>
+                            {updRef !== '—' && (
+                              <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 dark:text-emerald-300 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full font-mono">
+                                УПД {updRef}
+                              </span>
+                            )}
                             {upd.budgetCode && (
                               <span className="text-[9px] font-bold text-amber-700 bg-amber-50 dark:text-amber-400 dark:bg-amber-950/20 px-2 py-0.5 rounded-full uppercase font-mono">
                                 {upd.budgetCode}
@@ -553,7 +621,7 @@ export default function Analytics() {
                           </p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {isSafeAttachmentUrl(upd.fileUrl || upd.url) && (
+                          {hasSafeUrl && (
                             <a 
                               href={upd.fileUrl || upd.url} 
                               target="_blank" 
@@ -579,25 +647,24 @@ export default function Analytics() {
                       <div className="flex items-center justify-between p-2 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-100/50 dark:border-slate-700/50">
                         <div className="min-w-0 flex-1 pr-2">
                           <p className="text-[10px] font-bold text-slate-800 dark:text-slate-300 truncate">{upd.name}</p>
-                          <p className="text-[9px] text-slate-400 font-mono">{formatSize(upd.size)} • {formatDate(upd.deliveredAt)}</p>
+                          <p className="text-[9px] text-slate-400 font-mono">{formatSize(upd.size)} • {formatDate(upd.updDate || upd.deliveredAt || upd.createdAt)}</p>
                         </div>
-                        {isSafeAttachmentUrl(upd.fileUrl || upd.url) ? (
-                          <a 
-                            href={upd.fileUrl || upd.url} 
-                            download={upd.name}
-                            rel="noopener noreferrer"
-                            className="px-2.5 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-md text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase hover:bg-emerald-600 hover:text-white transition-all flex items-center gap-1.5"
+                        {hasSafeUrl ? (
+                          <button 
+                            type="button"
+                            onClick={() => handleDownloadSingleUpd(upd)}
+                            className="px-2.5 py-1 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-md text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase hover:bg-emerald-600 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer"
                           >
                             <Download className="w-2.5 h-2.5" /> Скачать
-                          </a>
+                          </button>
                         ) : (
                           <span className="text-[9px] font-bold text-slate-400 uppercase px-2">Нет файла</span>
                         )}
                       </div>
                     </div>
-                  ))
-                );
-              })()}
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -661,21 +728,22 @@ export default function Analytics() {
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-              <button 
-                onClick={handleExportFilteredUpdArchive}
-                className="w-full py-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-800 dark:text-white rounded-xl font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer shadow-sm"
-                title="Сформировать Excel реестр УПД по фильтрам"
-              >
-                <FileText className="w-4 h-4 text-slate-400" /> Выгрузить реестр
-              </button>
-
+            <div className="pt-2">
               <button 
                 onClick={handleDownloadFilteredUpdFiles}
-                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer shadow-md shadow-emerald-500/10"
-                title="Скачать все файлы УПД по фильтрам"
+                disabled={downloadingUpds}
+                className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-wait text-white rounded-xl font-black uppercase tracking-widest text-[10px] flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer shadow-md shadow-emerald-500/10"
+                title="Скачать файлы УПД по выбранным фильтрам (несколько файлов упаковываются в ZIP-архив)"
               >
-                <Download className="w-4 h-4" /> Скачать файлы УПД
+                {downloadingUpds ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" /> Формируем загрузку...
+                  </>
+                ) : (
+                  <>
+                    <Download className="w-4 h-4" /> Скачать файлы УПД
+                  </>
+                )}
               </button>
             </div>
 
@@ -699,7 +767,7 @@ export default function Analytics() {
           </div>
 
           {/* Stats Summary */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className={cn('grid gap-4', canViewBudget ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2')}>
             <div className="p-5 bg-indigo-500/5 dark:bg-indigo-500/10 rounded-2xl border border-indigo-100/50 dark:border-indigo-950/30">
               <div className="flex items-center gap-2.5 text-indigo-600 dark:text-indigo-400 mb-2">
                 <Box className="w-5 h-5" />
@@ -714,6 +782,17 @@ export default function Analytics() {
               </div>
               <div className="text-2xl font-black text-slate-900 dark:text-white">{projects.length}</div>
             </div>
+            {canViewBudget && (
+              <div className="p-5 bg-emerald-500/5 dark:bg-emerald-500/10 rounded-2xl border border-emerald-100/60 dark:border-emerald-950/30 col-span-2 sm:col-span-1">
+                <div className="flex items-center gap-2.5 text-emerald-600 dark:text-emerald-400 mb-2">
+                  <Wallet className="w-5 h-5" />
+                  <span className="text-[10px] font-black uppercase tracking-widest opacity-85">Сумма поставок</span>
+                </div>
+                <div className="text-lg font-black text-emerald-700 dark:text-emerald-300 font-mono tabular-nums leading-tight">
+                  {formatRub(totalSuppliedAmount)}
+                </div>
+              </div>
+            )}
           </div>
 
 
