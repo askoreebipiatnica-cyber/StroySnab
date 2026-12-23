@@ -154,6 +154,97 @@ export async function downloadAttachmentFile(url: string, filename: string): Pro
   }
 }
 
+export async function fetchSignedPreviewUrls(urls: string[]): Promise<Record<string, string>> {
+  const localPaths = Array.from(
+    new Set(
+      urls
+        .filter((u): u is string => typeof u === 'string' && u.trim().startsWith('/api/storage/files/'))
+        .map((u) => u.trim())
+        .filter((u) => isSafeAttachmentUrl(u))
+    )
+  );
+  if (localPaths.length === 0) return {};
+
+  const result: Record<string, string> = {};
+  const headers = await getAuthHeaders({
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  });
+
+  const BATCH_SIZE = 200;
+  for (let i = 0; i < localPaths.length; i += BATCH_SIZE) {
+    const batch = localPaths.slice(i, i + BATCH_SIZE);
+    try {
+      const res = await fetch('/api/storage/preview-tokens', {
+        method: 'POST',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ urls: batch }),
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data && data.urls && typeof data.urls === 'object') {
+        Object.assign(result, data.urls);
+      }
+    } catch {
+      // Skip failed batch; caller handles unresolved links gracefully
+    }
+  }
+
+  return result;
+}
+
+export async function resolvePreviewUrls(
+  rawUrls: string[]
+): Promise<{ map: Record<string, string>; blobUrls: string[] }> {
+  const uniqueUrls = Array.from(
+    new Set(
+      rawUrls
+        .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+        .map((u) => u.trim())
+        .filter((u) => isSafeAttachmentUrl(u))
+    )
+  );
+
+  const map: Record<string, string> = {};
+  const blobUrls: string[] = [];
+
+  if (uniqueUrls.length === 0) {
+    return { map, blobUrls };
+  }
+
+  for (const url of uniqueUrls) {
+    const lower = url.toLowerCase();
+    if (lower.startsWith('https://') || lower.startsWith('http://')) {
+      map[url] = url;
+    }
+  }
+
+  const localPaths = uniqueUrls.filter((u) => u.startsWith('/api/storage/files/'));
+  if (localPaths.length > 0) {
+    const signed = await fetchSignedPreviewUrls(localPaths);
+    for (const path of localPaths) {
+      if (signed[path]) {
+        map[path] = signed[path];
+      }
+    }
+  }
+
+  const dataUrls = uniqueUrls.filter((u) => u.toLowerCase().startsWith('data:'));
+  for (const dataUrl of dataUrls) {
+    try {
+      const blob = await fetchAttachmentBlob(dataUrl);
+      const objectUrl = URL.createObjectURL(blob);
+      blobUrls.push(objectUrl);
+      map[dataUrl] = objectUrl;
+    } catch {
+      // Ignore unreadable legacy data URLs
+    }
+  }
+
+  return { map, blobUrls };
+}
+
 const ALLOWED_UPLOAD_EXTENSIONS = new Set([
   'pdf',
   'png',

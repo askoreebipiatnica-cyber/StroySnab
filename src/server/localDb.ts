@@ -151,9 +151,79 @@ export function verifySessionToken(token: string): SessionPayload | null {
     if (!parsed || typeof parsed.uid !== "string" || typeof parsed.exp !== "number") {
       return null;
     }
+    if ((parsed as any).purpose) {
+      // Never accept file preview tokens as session tokens
+      return null;
+    }
     if (Date.now() > parsed.exp) {
       return null;
     }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export interface FilePreviewPayload {
+  purpose: "file_preview";
+  uid: string;
+  company: string;
+  file: string;
+  exp: number;
+}
+
+const FILE_PREVIEW_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+export function signFilePreviewToken(params: { uid: string; company: string; file: string }): string {
+  const fullPayload: FilePreviewPayload = {
+    purpose: "file_preview",
+    uid: params.uid,
+    company: params.company,
+    file: params.file,
+    exp: Date.now() + FILE_PREVIEW_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(fullPayload), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(`preview:${encoded}`)
+    .digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export function verifyFilePreviewToken(
+  token: string,
+  expectedCompany: string,
+  expectedFile: string
+): FilePreviewPayload | null {
+  if (!token || typeof token !== "string") return null;
+  const dotIdx = token.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
+  const encoded = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+
+  const expectedSig = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(`preview:${encoded}`)
+    .digest("base64url");
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as FilePreviewPayload;
+    if (
+      !parsed ||
+      parsed.purpose !== "file_preview" ||
+      typeof parsed.uid !== "string" ||
+      typeof parsed.exp !== "number"
+    ) {
+      return null;
+    }
+    if (Date.now() > parsed.exp) return null;
+    if (parsed.company !== expectedCompany || parsed.file !== expectedFile) return null;
     return parsed;
   } catch {
     return null;

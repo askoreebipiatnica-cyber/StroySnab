@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   collection,
   query,
@@ -41,7 +41,8 @@ import {
   formatUpdReference,
   formatUpdSummary,
   fetchAttachmentBlob,
-  downloadAttachmentFile
+  downloadAttachmentFile,
+  resolvePreviewUrls
 } from '../lib/utils';
 import {
   canProfileViewBudget,
@@ -77,6 +78,10 @@ export default function Analytics() {
   const [projects, setProjects] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [downloadingUpds, setDownloadingUpds] = useState(false);
+  const [previewUrlMap, setPreviewUrlMap] = useState<Record<string, string>>({});
+  const [previewResolving, setPreviewResolving] = useState(false);
+  const [previewRefreshTick, setPreviewRefreshTick] = useState(0);
+  const previewResolvedAtRef = useRef<number>(0);
   
   // States for Supply Analytics
   const [selectedProject, setSelectedProject] = useState<string>('all');
@@ -178,6 +183,58 @@ export default function Analytics() {
 
     fetchData();
   }, [profile, selectedCompanyId]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        allUpds.length > 0 &&
+        previewResolvedAtRef.current > 0 &&
+        Date.now() - previewResolvedAtRef.current > 20 * 60 * 1000
+      ) {
+        setPreviewRefreshTick((t) => t + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [allUpds.length]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let createdBlobUrls: string[] = [];
+
+    const rawUrls = allUpds
+      .map((u) => String(u.fileUrl || u.url || '').trim())
+      .filter((u) => u.length > 0);
+
+    if (rawUrls.length === 0) {
+      setPreviewUrlMap({});
+      setPreviewResolving(false);
+      return;
+    }
+
+    setPreviewResolving(true);
+    resolvePreviewUrls(rawUrls)
+      .then(({ map, blobUrls }) => {
+        if (cancelled) {
+          blobUrls.forEach((b) => URL.revokeObjectURL(b));
+          return;
+        }
+        createdBlobUrls = blobUrls;
+        previewResolvedAtRef.current = Date.now();
+        setPreviewUrlMap(map);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPreviewResolving(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      createdBlobUrls.forEach((b) => URL.revokeObjectURL(b));
+    };
+  }, [allUpds, previewRefreshTick]);
 
   const updsByRequestId = useMemo(() => {
     const map: Record<string, any[]> = {};
@@ -593,7 +650,15 @@ export default function Analytics() {
               ) : (
                 filteredUpdsForSearch.map((upd) => {
                   const updRef = formatUpdReference(upd);
-                  const hasSafeUrl = isSafeAttachmentUrl(upd.fileUrl || upd.url);
+                  const rawUrl = String(upd.fileUrl || upd.url || '').trim();
+                  const hasSafeUrl = isSafeAttachmentUrl(rawUrl);
+                  const previewHref = hasSafeUrl
+                    ? previewUrlMap[rawUrl] ||
+                      (rawUrl.toLowerCase().startsWith('http://') || rawUrl.toLowerCase().startsWith('https://')
+                        ? rawUrl
+                        : '')
+                    : '';
+                  const isBlobPreview = previewHref.startsWith('blob:');
                   return (
                     <div key={upd.id} className="p-3 hover:bg-white dark:hover:bg-slate-800/50 transition-all group flex flex-col gap-2">
                       <div className="flex items-start justify-between gap-3">
@@ -621,17 +686,36 @@ export default function Analytics() {
                           </p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          {hasSafeUrl && (
-                            <a 
-                              href={upd.fileUrl || upd.url} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
+                          {hasSafeUrl && previewHref ? (
+                            <a
+                              href={previewHref}
+                              target="_blank"
+                              rel={isBlobPreview ? undefined : 'noopener noreferrer'}
                               className="w-7 h-7 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-600 transition-all"
-                              title="Просмотреть"
+                              title="Просмотреть в новой вкладке"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </a>
-                          )}
+                          ) : hasSafeUrl && previewResolving ? (
+                            <span
+                              className="w-7 h-7 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-center text-slate-300"
+                              title="Подготовка просмотра..."
+                            >
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            </span>
+                          ) : hasSafeUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPreviewRefreshTick((t) => t + 1);
+                                toast('Обновляем ссылку для просмотра...');
+                              }}
+                              className="w-7 h-7 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-600 transition-all cursor-pointer"
+                              title="Обновить ссылку для просмотра"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          ) : null}
                           {(profile?.role === 'admin' || profile?.role === 'super_admin') && (
                             <button 
                               onClick={() => handleDeleteUpd(upd)}

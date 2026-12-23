@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import path from "path";
 import { registerLocalRoutes, resolveAuthenticatedUser } from "./src/server/localRoutes";
+import { searchAddress, reverseGeocode } from "./src/server/geocode";
 
 const EMAIL_REGEX = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 const PHONE_REGEX = /^\+?[0-9\s\-()]{7,25}$/;
@@ -92,6 +93,7 @@ async function startServer() {
   const generalApiLimiter = createRateLimiter(600, 60_000);
   const authApiLimiter = createRateLimiter(30, 60_000);
   const notifyApiLimiter = createRateLimiter(20, 60_000);
+  const geocodeApiLimiter = createRateLimiter(60, 60_000);
   app.use("/api", generalApiLimiter);
 
   // Healthcheck
@@ -101,6 +103,55 @@ async function startServer() {
 
   // Local SQLite Auth, Document CRUD, SSE Live Events, and File Storage Routes
   registerLocalRoutes(app, authApiLimiter);
+
+  // Authenticated address geocoding & autocomplete proxy (Nominatim RU + Photon fallback)
+  app.get("/api/geocode", geocodeApiLimiter, async (req, res) => {
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+
+    const rawQ = req.query.q;
+    if (typeof rawQ !== "string" || rawQ.trim().length < 2 || rawQ.trim().length > 300) {
+      return res.status(400).json({ error: "Query parameter q must be between 2 and 300 characters" });
+    }
+
+    const rawLimit = Number(req.query.limit);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.round(rawLimit), 1), 8) : 5;
+
+    try {
+      const data = await searchAddress(rawQ, limit);
+      return res.json(data);
+    } catch (err) {
+      console.warn("[Geocode Warning]", sanitizeForLog((err as Error)?.message));
+      return res.json({ results: [], isApproximate: false, usedQuery: rawQ.trim() });
+    }
+  });
+
+  // Authenticated reverse geocoding (coordinates -> Russian address)
+  app.get("/api/geocode/reverse", geocodeApiLimiter, async (req, res) => {
+    const authResult = await getAuthenticatedUser(req);
+    if (authResult.error) {
+      return res.status(authResult.status || 401).json({ error: authResult.error });
+    }
+
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return res.status(400).json({ error: "Valid lat and lon parameters are required" });
+    }
+
+    try {
+      const result = await reverseGeocode(lat, lon);
+      if (!result) {
+        return res.status(404).json({ error: "Address not found for coordinates" });
+      }
+      return res.json(result);
+    } catch (err) {
+      console.warn("[Reverse Geocode Warning]", sanitizeForLog((err as Error)?.message));
+      return res.status(502).json({ error: "Reverse geocoding temporarily unavailable" });
+    }
+  });
 
   // Weather proxy (authenticated + strictly validated numeric coordinates)
   app.get("/api/weather", async (req, res) => {

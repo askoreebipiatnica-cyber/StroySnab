@@ -16,9 +16,11 @@ import {
   queryDocuments,
   runBatchOperations,
   setDocument,
+  signFilePreviewToken,
   signSessionToken,
   subscribeDbEvents,
   updateDocument,
+  verifyFilePreviewToken,
   verifyPassword,
   verifySessionToken,
   type BatchOp,
@@ -924,21 +926,63 @@ export function registerLocalRoutes(
     return res.status(201).json({ url, storedName });
   });
 
-  app.get("/api/storage/files/:company/:file", (req, res) => {
+  // Issue short-lived, file-scoped signed preview links for safe new-tab viewing
+  app.post("/api/storage/preview-tokens", (req, res) => {
     const user = resolveAuthenticatedUser(req);
     if (!user) {
       return res.status(401).json({ error: "Authentication required" });
     }
 
+    const rawUrls = req.body?.urls;
+    if (!Array.isArray(rawUrls) || rawUrls.length > 250) {
+      return res.status(400).json({ error: "Expected an array of up to 250 file URLs" });
+    }
+
+    const userSafeCompany = (user.companyId || "shared").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const signedMap: Record<string, string> = {};
+
+    for (const item of rawUrls) {
+      if (typeof item !== "string") continue;
+      const trimmed = item.trim();
+      const match = /^\/api\/storage\/files\/([a-zA-Z0-9._-]{1,128})\/([a-zA-Z0-9._-]{1,128})$/.exec(trimmed);
+      if (!match) continue;
+      const safeCompany = match[1];
+      const safeFile = match[2];
+      if (!SAFE_SEGMENT_REGEX.test(safeCompany) || !SAFE_SEGMENT_REGEX.test(safeFile)) continue;
+      if (user.role !== "super_admin" && safeCompany !== userSafeCompany) continue;
+
+      const token = signFilePreviewToken({
+        uid: user.uid,
+        company: safeCompany,
+        file: safeFile,
+      });
+      signedMap[trimmed] = `${trimmed}?pt=${encodeURIComponent(token)}`;
+    }
+
+    return res.json({ urls: signedMap });
+  });
+
+  app.get("/api/storage/files/:company/:file", (req, res) => {
     const safeCompany = String(req.params.company || "");
     const safeFile = String(req.params.file || "");
     if (!SAFE_SEGMENT_REGEX.test(safeCompany) || !SAFE_SEGMENT_REGEX.test(safeFile)) {
       return res.status(400).json({ error: "Invalid file path" });
     }
 
-    const userSafeCompany = (user.companyId || "shared").replace(/[^a-zA-Z0-9_-]/g, "_");
-    if (user.role !== "super_admin" && safeCompany !== userSafeCompany) {
-      return res.status(403).json({ error: "Access denied" });
+    const previewToken = typeof req.query.pt === "string" ? req.query.pt : "";
+    const verifiedPreview = previewToken
+      ? verifyFilePreviewToken(previewToken, safeCompany, safeFile)
+      : null;
+
+    if (!verifiedPreview) {
+      const user = resolveAuthenticatedUser(req);
+      if (!user) {
+        return res.status(401).json({ error: "Authentication required" });
+      }
+      const userSafeCompany = (user.companyId || "shared").replace(/[^a-zA-Z0-9_-]/g, "_");
+      if (user.role !== "super_admin" && safeCompany !== userSafeCompany) {
+        return res.status(403).json({ error: "Access denied" });
+      }
     }
 
     const targetPath = path.resolve(UPLOADS_DIR, safeCompany, safeFile);
@@ -948,8 +992,9 @@ export function registerLocalRoutes(
 
     const ext = path.extname(safeFile).toLowerCase();
     res.setHeader("Content-Type", MIME_MAP[ext] || "application/octet-stream");
+    res.setHeader("Content-Disposition", `inline; filename="${safeFile.replace(/["\\\r\n]/g, "_")}"`);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "private, max-age=86400");
+    res.setHeader("Cache-Control", "private, max-age=1800");
     return res.sendFile(targetPath);
   });
 }

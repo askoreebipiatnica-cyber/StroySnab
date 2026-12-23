@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
   collection,
   query,
@@ -24,9 +24,11 @@ import {
   Coins,
   AlertTriangle,
   CheckCircle2,
+  Loader2,
+  LocateFixed,
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
-import { cn } from '../lib/utils';
+import { cn, getAuthHeaders } from '../lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   canProfileViewBudget,
@@ -100,6 +102,56 @@ const parseCoords = (input: string) => {
   return { lat: null, lng: null };
 };
 
+type GeocodePrecision = 'exact' | 'street' | 'locality' | 'region';
+
+interface GeocodeCandidate {
+  lat: number;
+  lng: number;
+  displayName: string;
+  shortAddress: string;
+  precision: GeocodePrecision;
+  approximate: boolean;
+  provider: 'nominatim' | 'photon';
+}
+
+const isLikelyCoords = (input: string): boolean => {
+  const trimmed = input.trim();
+  if (!trimmed) return false;
+  if (/[а-яА-ЯёЁa-df-mo-rt-vx-zA-DF-MO-RT-VX-Z]/.test(trimmed)) return false;
+  const { lat, lng } = parseCoords(trimmed);
+  return (
+    lat !== null &&
+    lng !== null &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  );
+};
+
+const PRECISION_META: Record<GeocodePrecision, { label: string; badgeClass: string }> = {
+  exact: {
+    label: 'Точный адрес',
+    badgeClass:
+      'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+  },
+  street: {
+    label: 'Улица',
+    badgeClass:
+      'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+  },
+  locality: {
+    label: 'Населённый пункт',
+    badgeClass:
+      'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+  },
+  region: {
+    label: 'Регион',
+    badgeClass:
+      'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  },
+};
+
 export default function Projects() {
   const { profile, selectedCompanyId } = useAuth();
   const canViewBudget = canProfileViewBudget(profile);
@@ -114,6 +166,13 @@ export default function Projects() {
   const [projectAddress, setProjectAddress] = useState('');
   const [projectCoords, setProjectCoords] = useState('');
   const [isGeocoding, setIsGeocoding] = useState(false);
+  const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
+  const [addressSuggestions, setAddressSuggestions] = useState<GeocodeCandidate[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [suggestionsHint, setSuggestionsHint] = useState<string | null>(null);
+  const skipNextSuggestRef = useRef(false);
+  const addressBoxRef = useRef<HTMLDivElement>(null);
   const [baseCode, setBaseCode] = useState('');
   const [projectManagerId, setProjectManagerId] = useState('');
   const [projectBudgetLimit, setProjectBudgetLimit] = useState('');
@@ -279,15 +338,89 @@ export default function Projects() {
     fetchProjects();
   }, [profile, selectedCompanyId, canViewBudget]);
 
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (addressBoxRef.current && !addressBoxRef.current.contains(event.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (!isEditing) {
+      setAddressSuggestions([]);
+      setShowSuggestions(false);
+      setSuggestionsHint(null);
+      setIsSuggesting(false);
+      return;
+    }
+
+    if (skipNextSuggestRef.current) {
+      skipNextSuggestRef.current = false;
+      return;
+    }
+
+    const trimmed = projectAddress.trim();
+    if (trimmed.length < 3 || isLikelyCoords(trimmed)) {
+      setAddressSuggestions([]);
+      setShowSuggestions(false);
+      setSuggestionsHint(null);
+      setIsSuggesting(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setIsSuggesting(true);
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch(`/api/geocode?q=${encodeURIComponent(trimmed)}&limit=5`, {
+          headers,
+          credentials: 'include',
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const results: GeocodeCandidate[] = Array.isArray(data?.results) ? data.results : [];
+        setAddressSuggestions(results);
+        setSuggestionsHint(
+          data?.isApproximate && results.length > 0
+            ? 'Точный дом не найден — выберите ближайшее совпадение'
+            : null
+        );
+        setShowSuggestions(results.length > 0);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          // Silent on background autocomplete errors
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSuggesting(false);
+        }
+      }
+    }, 450);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isEditing, projectAddress]);
+
   const startCreating = () => {
     if (profile?.role === 'super_admin' && !selectedCompanyId) {
       toast.error('Пожалуйста, выберите конкретную компанию в верхнем меню перед созданием объекта.');
       return;
     }
+    skipNextSuggestRef.current = true;
     setSelectedProject(null);
     setProjectName('');
     setProjectAddress('');
     setProjectCoords('');
+    setAddressSuggestions([]);
+    setShowSuggestions(false);
+    setSuggestionsHint(null);
     setBaseCode('');
     setProjectManagerId('');
     setProjectBudgetLimit('');
@@ -296,10 +429,14 @@ export default function Projects() {
   };
 
   const startEditing = async (project: any) => {
+    skipNextSuggestRef.current = true;
     setSelectedProject(project);
     setInspectedProjectId(project.id);
     setProjectName(project.name);
     setProjectAddress(project.address || '');
+    setAddressSuggestions([]);
+    setShowSuggestions(false);
+    setSuggestionsHint(null);
     const lat = project.latitude !== undefined && project.latitude !== null ? Number(project.latitude) : null;
     const lng = project.longitude !== undefined && project.longitude !== null ? Number(project.longitude) : null;
     setProjectCoords(lat !== null && lng !== null ? `${lat.toFixed(6)}, ${lng.toFixed(6)}` : '');
@@ -330,55 +467,139 @@ export default function Projects() {
     );
   };
 
-  const handleGeocode = async () => {
-    if (!projectAddress.trim()) {
-      toast.error('Введите адрес для автоматического определения координат');
+  const handleSelectSuggestion = (item: GeocodeCandidate) => {
+    skipNextSuggestRef.current = true;
+    setProjectAddress(item.shortAddress || item.displayName);
+    setProjectCoords(`${item.lat.toFixed(6)}, ${item.lng.toFixed(6)}`);
+    setShowSuggestions(false);
+    setSuggestionsHint(null);
+    if (item.approximate) {
+      toast.success('Выбрано ближайшее совпадение. При необходимости уточните координаты.');
+    } else {
+      toast.success(`Координаты установлены: ${item.lat.toFixed(4)}, ${item.lng.toFixed(4)}`);
+    }
+  };
+
+  const handleReverseGeocode = async (latOverride?: number, lngOverride?: number) => {
+    const parsed =
+      latOverride !== undefined && lngOverride !== undefined
+        ? { lat: latOverride, lng: lngOverride }
+        : parseCoords(projectCoords);
+
+    if (
+      parsed.lat === null ||
+      parsed.lng === null ||
+      parsed.lat < -90 ||
+      parsed.lat > 90 ||
+      parsed.lng < -180 ||
+      parsed.lng > 180
+    ) {
+      toast.error('Введите корректные координаты (например: 59.9369, 30.3127)');
       return;
     }
+
+    setIsReverseGeocoding(true);
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(
+        `/api/geocode/reverse?lat=${encodeURIComponent(String(parsed.lat))}&lon=${encodeURIComponent(String(parsed.lng))}`,
+        {
+          headers,
+          credentials: 'include',
+        }
+      );
+      if (!res.ok) {
+        toast.error('Не удалось определить адрес по координатам');
+        return;
+      }
+      const data = await res.json();
+      const resolvedAddress = data?.address || data?.displayName;
+      if (resolvedAddress) {
+        skipNextSuggestRef.current = true;
+        setProjectAddress(resolvedAddress);
+        setProjectCoords(`${parsed.lat.toFixed(6)}, ${parsed.lng.toFixed(6)}`);
+        setShowSuggestions(false);
+        setSuggestionsHint(null);
+        toast.success('Адрес определён по координатам');
+      } else {
+        toast.error('Для указанных координат адрес не найден');
+      }
+    } catch {
+      toast.error('Ошибка определения адреса по координатам');
+    } finally {
+      setIsReverseGeocoding(false);
+    }
+  };
+
+  const handleGeocode = async () => {
+    const trimmed = projectAddress.trim();
+
+    if (!trimmed) {
+      if (isLikelyCoords(projectCoords)) {
+        await handleReverseGeocode();
+        return;
+      }
+      toast.error('Введите адрес или координаты объекта');
+      return;
+    }
+
+    if (isLikelyCoords(trimmed)) {
+      const { lat, lng } = parseCoords(trimmed);
+      if (lat !== null && lng !== null) {
+        setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
+        await handleReverseGeocode(lat, lng);
+        return;
+      }
+    }
+
     setIsGeocoding(true);
     try {
-      const ymaps = (window as any).ymaps;
-      if (ymaps && ymaps.geocode) {
-        try {
-          const res = await ymaps.geocode(projectAddress);
-          const firstGeoObject = res?.geoObjects?.get?.(0);
-          if (firstGeoObject) {
-            const coords = firstGeoObject.geometry.getCoordinates();
-            if (coords && coords.length === 2) {
-              const lat = parseFloat(coords[0]);
-              const lng = parseFloat(coords[1]);
-              if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
-                setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-                toast.success(`Координаты определены через Яндекс: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-                return;
-              }
-            }
-          }
-        } catch {
-          // Silently fall back to OSM Nominatim
-        }
+      const headers = await getAuthHeaders();
+      const res = await fetch(`/api/geocode?q=${encodeURIComponent(trimmed)}&limit=5`, {
+        headers,
+        credentials: 'include',
+      });
+
+      if (!res.ok) {
+        toast.error('Сервис определения адреса временно недоступен. Попробуйте позже или введите координаты вручную.');
+        return;
       }
 
-      // Fallback to OSM Nominatim
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(projectAddress)}&limit=1`,
-        { headers: { 'Accept-Language': 'ru' } }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          const lat = parseFloat(data[0].lat);
-          const lng = parseFloat(data[0].lon);
-          if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
-            setProjectCoords(`${lat.toFixed(6)}, ${lng.toFixed(6)}`);
-            toast.success(`Координаты определены: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-            return;
-          }
-        }
+      const data = await res.json();
+      const results: GeocodeCandidate[] = Array.isArray(data?.results) ? data.results : [];
+
+      if (results.length === 0) {
+        setAddressSuggestions([]);
+        setShowSuggestions(false);
+        setSuggestionsHint(null);
+        toast.error('Адрес не найден. Укажите город и улицу или введите координаты вручную.');
+        return;
       }
-      toast.error('Адрес не найден. Введите координаты вручную.');
+
+      if (!data.isApproximate && results.length === 1) {
+        const match = results[0];
+        setProjectCoords(`${match.lat.toFixed(6)}, ${match.lng.toFixed(6)}`);
+        setAddressSuggestions(results);
+        setShowSuggestions(false);
+        setSuggestionsHint(null);
+        toast.success(`Координаты определены: ${match.lat.toFixed(4)}, ${match.lng.toFixed(4)}`);
+        return;
+      }
+
+      setAddressSuggestions(results);
+      setSuggestionsHint(
+        data.isApproximate
+          ? 'Точный дом или участок не найден — выберите ближайшее совпадение:'
+          : 'Найдено несколько вариантов — выберите нужный адрес:'
+      );
+      setShowSuggestions(true);
+      if (data.isApproximate) {
+        toast('Точный дом не найден — выберите ближайший вариант из списка');
+      } else {
+        toast('Выберите подходящий адрес из списка');
+      }
     } catch {
-      toast.error('Ошибка геокодирования. Введите координаты вручную.');
+      toast.error('Ошибка определения адреса. Введите координаты вручную.');
     } finally {
       setIsGeocoding(false);
     }
@@ -576,28 +797,114 @@ export default function Projects() {
                 onChange={e => setProjectName(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all font-bold shadow-inner"
               />
+              <div ref={addressBoxRef} className="relative">
+                <div className="relative flex items-center">
+                  <input
+                    placeholder="Адрес (напр.: СПб, Невский пр., д. 10)"
+                    value={projectAddress}
+                    onChange={e => setProjectAddress(e.target.value)}
+                    onFocus={() => {
+                      if (addressSuggestions.length > 0) setShowSuggestions(true);
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Escape') {
+                        setShowSuggestions(false);
+                      } else if (e.key === 'Enter' && !showSuggestions) {
+                        e.preventDefault();
+                        handleGeocode();
+                      }
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 pr-36 outline-none transition-all text-sm shadow-inner"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                    {isSuggesting && !isGeocoding && (
+                      <Loader2 className="w-3.5 h-3.5 text-slate-400 animate-spin" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleGeocode}
+                      disabled={isGeocoding}
+                      className="bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-700 dark:text-slate-300 font-bold text-xs px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1"
+                    >
+                      {isGeocoding ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin" /> Поиск...
+                        </>
+                      ) : (
+                        'Определить'
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {showSuggestions && addressSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+                    {suggestionsHint && (
+                      <div className="px-3.5 py-2 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-100 dark:border-amber-900/50 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                        {suggestionsHint}
+                      </div>
+                    )}
+                    <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                      {addressSuggestions.map((item, idx) => {
+                        const meta = PRECISION_META[item.precision] || PRECISION_META.locality;
+                        return (
+                          <button
+                            key={`${item.lat}_${item.lng}_${idx}`}
+                            type="button"
+                            onClick={() => handleSelectSuggestion(item)}
+                            className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors cursor-pointer flex flex-col gap-1"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                                {item.shortAddress || item.displayName}
+                              </span>
+                              <span
+                                className={cn(
+                                  'shrink-0 text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border',
+                                  meta.badgeClass
+                                )}
+                              >
+                                {meta.label}
+                              </span>
+                            </div>
+                            {item.displayName && item.displayName !== item.shortAddress && (
+                              <span className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                {item.displayName}
+                              </span>
+                            )}
+                            <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
+                              {item.lat.toFixed(5)}, {item.lng.toFixed(5)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="relative flex items-center">
                 <input
-                  placeholder="Адрес"
-                  value={projectAddress}
-                  onChange={e => setProjectAddress(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 pr-36 outline-none transition-all text-sm shadow-inner"
+                  placeholder="Координаты (широта, долгота: 59.971272, 31.064092)"
+                  value={projectCoords}
+                  onChange={e => setProjectCoords(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 pr-28 outline-none transition-all text-sm shadow-inner font-mono font-medium"
                 />
                 <button
                   type="button"
-                  onClick={handleGeocode}
-                  disabled={isGeocoding}
-                  className="absolute right-2 top-2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold text-xs px-2.5 py-1.5 rounded-lg transition-all cursor-pointer"
+                  onClick={() => handleReverseGeocode()}
+                  disabled={isReverseGeocoding || !projectCoords.trim()}
+                  title="Определить адрес по введённым координатам"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-700 dark:text-slate-300 font-bold text-xs px-2.5 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1"
                 >
-                  {isGeocoding ? 'Поиск...' : 'Определить'}
+                  {isReverseGeocoding ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <LocateFixed className="w-3 h-3" />
+                  )}
+                  Адрес
                 </button>
               </div>
-              <input
-                placeholder="Координаты (широта, долгота: 59.971272, 31.064092)"
-                value={projectCoords}
-                onChange={e => setProjectCoords(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border-2 border-transparent focus:border-primary-500 rounded-xl px-4 py-3 outline-none transition-all text-sm shadow-inner font-mono font-medium"
-              />
               <input
                 placeholder="Базовый шифр (опционально)"
                 value={baseCode}
